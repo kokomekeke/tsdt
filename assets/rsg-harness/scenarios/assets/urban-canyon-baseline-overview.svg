@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d1b2a"/>
+      <stop offset="100%" stop-color="#1a2e45"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="800" height="450" fill="url(#bg)"/>
+
+  <!-- City blocks (buildings silhouette) -->
+  <rect x="60"  y="180" width="60" height="200" fill="#1e3a5f" opacity="0.7"/>
+  <rect x="130" y="210" width="45" height="170" fill="#1e3a5f" opacity="0.6"/>
+  <rect x="185" y="160" width="70" height="220" fill="#1e3a5f" opacity="0.8"/>
+  <rect x="480" y="170" width="55" height="210" fill="#1e3a5f" opacity="0.7"/>
+  <rect x="545" y="200" width="65" height="180" fill="#1e3a5f" opacity="0.6"/>
+  <rect x="620" y="155" width="50" height="225" fill="#1e3a5f" opacity="0.8"/>
+  <rect x="680" y="190" width="60" height="190" fill="#1e3a5f" opacity="0.6"/>
+
+  <!-- Road -->
+  <rect x="0" y="355" width="800" height="60" fill="#1c2b3a"/>
+  <!-- Road markings -->
+  <rect x="0" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="90" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="180" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="270" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="360" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="450" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="540" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="630" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+  <rect x="720" y="383" width="60" height="4" fill="#3a5070" opacity="0.6"/>
+
+  <!-- Route loop -->
+  <path d="M 130 355 Q 130 280 200 260 Q 400 220 600 260 Q 670 280 670 355"
+        fill="none" stroke="#22c55e" stroke-width="3" stroke-dasharray="10,4" opacity="0.9"/>
+
+  <!-- Satellite icons -->
+  <circle cx="680" cy="60" r="6" fill="#60a5fa"/>
+  <circle cx="720" cy="40" r="5" fill="#60a5fa"/>
+  <circle cx="740" cy="70" r="4" fill="#60a5fa"/>
+  <!-- Signal lines -->
+  <line x1="680" y1="66" x2="400" y2="340" stroke="#60a5fa" stroke-width="1" opacity="0.2"/>
+  <line x1="720" y1="45" x2="400" y2="340" stroke="#60a5fa" stroke-width="1" opacity="0.2"/>
+  <line x1="740" y1="76" x2="400" y2="340" stroke="#60a5fa" stroke-width="1" opacity="0.2"/>
+
+  <!-- Vehicle marker -->
+  <circle cx="200" cy="345" r="8" fill="#22c55e"/>
+  <circle cx="200" cy="345" r="14" fill="none" stroke="#22c55e" stroke-width="1.5" opacity="0.5"/>
+
+  <!-- Signal quality indicator -->
+  <rect x="40" y="40" width="120" height="60" rx="6" fill="#0f2540" opacity="0.85"/>
+  <text x="54" y="62" font-family="monospace" font-size="10" fill="#9ca3af">SIGNAL QUALITY</text>
+  <rect x="54" y="70" width="14" height="20" rx="2" fill="#22c55e"/>
+  <rect x="72" y="64" width="14" height="26" rx="2" fill="#22c55e"/>
+  <rect x="90" y="58" width="14" height="32" rx="2" fill="#22c55e"/>
+  <rect x="108" y="52" width="14" height="38" rx="2" fill="#22c55e"/>
+
+  <!-- Title -->
+  <text x="400" y="100" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#f0f4f8">Urban Canyon Baseline</text>
+  <text x="400" y="126" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#64748b">Clean-signal reference run · No interference · 4 km urban loop</text>
+
+  <!-- Status badge -->
+  <rect x="330" y="145" width="140" height="28" rx="14" fill="#14532d"/>
+  <text x="400" y="164" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="12" font-weight="600" fill="#22c55e">● CLEAN SIGNAL</text>
+</svg>
