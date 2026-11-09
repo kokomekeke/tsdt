@@ -25,10 +25,10 @@ def utc_string(seconds_ahead):
 
 def setup_command(scenario, test_id, seconds_ahead):
     return json.dumps({
-        "command": "TestSetup",
+        "command": "TEST_SETUP",
         "extras": {
-            "scenario": scenario,
-            "time": utc_string(seconds_ahead),
+            "scenario_url": scenario,
+            "start_time": utc_string(seconds_ahead),
             "test_id": test_id,
         },
     })
@@ -36,9 +36,28 @@ def setup_command(scenario, test_id, seconds_ahead):
 
 def cancel_command(test_id):
     return json.dumps({
-        "command": "TestCancel",
+        "command": "TEST_CANCEL",
         "extras": {"test_id": test_id},
     })
+
+
+def start_command(test_id):
+    return json.dumps({
+        "command": "TEST_START",
+        "extras": {"test_id": test_id},
+    })
+
+
+def bare_command(name):
+    """A command with no arguments. extras is a field of every one of them."""
+    return json.dumps({
+        "command": name,
+        "extras": {},
+    })
+
+
+def int_stop_command():
+    return bare_command("INT_STOP")
 
 
 class ScgServer:
@@ -50,7 +69,8 @@ class ScgServer:
         self.work_dir = work_dir
         index = next(_counter)
         self.command_topic = f"cmd/test{index}"
-        self.error_topic = f"tm/test{index}"
+        self.error_log_topic = f"tm/test{index}"
+        self.test_log_topic = f"tm/test{index}/test"
 
         config = json.loads(TEMPLATE.read_text(encoding="utf-8"))
         config["recording_directory"] = str(work_dir / "recordings").replace("\\", "/")
@@ -60,8 +80,9 @@ class ScgServer:
         config["mqtt"]["broker_host"] = broker.host
         config["mqtt"]["broker_port"] = broker.port
         config["mqtt"]["command_topic"] = self.command_topic
-        config["mqtt"]["log_topic"] = self.error_topic
-        config["mqtt"]["error_topic"] = self.error_topic
+        config["mqtt"]["signal_log_topic"] = self.error_log_topic
+        config["mqtt"]["test_log_topic"] = self.test_log_topic
+        config["mqtt"]["error_log_topic"] = self.error_log_topic
         if config_changes:
             config_changes(config)
 
@@ -121,14 +142,24 @@ class ScgServer:
     def cancel(self, test_id):
         return self.send(cancel_command(test_id))
 
+    def test_start(self, test_id):
+        """TEST_START, without it a test does not play."""
+        return self.send(start_command(test_id))
+
+    def int_stop(self):
+        return self.send(int_stop_command())
+
+    def bare(self, name):
+        return self.send(bare_command(name))
+
     def error(self, mark, timeout=6.0):
-        return self.broker.wait_for_error(mark, self.error_topic, timeout)
+        return self.broker.wait_for_error(mark, self.error_log_topic, timeout)
 
     def expect_error(self, mark, timeout=6.0):
-        answer = self.broker.wait_for_error(mark, self.error_topic, timeout)
+        answer = self.broker.wait_for_error(mark, self.error_log_topic, timeout)
         assert answer is not None, f"no error came back in {timeout} s\n{self.log}"
         return answer
 
     def expect_no_error(self, mark, timeout=2.0):
-        answer = self.broker.wait_for_error(mark, self.error_topic, timeout)
+        answer = self.broker.wait_for_error(mark, self.error_log_topic, timeout)
         assert answer is None, f"unexpected error: {answer[0]}"

@@ -7,7 +7,7 @@
 #include <string>
 #include "SSG/Radio/Usrp/UsrpB200.hpp"
 #include "SCG/Utility/Resource.hpp"
-#include "SCG/Modules/Packets.hpp"
+#include "SCG/Scenario/Sample.hpp"
 #include "OutputDevice.hpp"
 
 namespace Sagax::SCG {
@@ -19,16 +19,23 @@ namespace Sagax::SCG {
         double center;
         double gain;
 
-        std::unique_ptr<SSG::UsrpB200::Device> devOwned; // null if the device is not owned by this
-        SSG::UsrpB200::Device *dev = nullptr; // the pointer that is actually used, it may point to the same as devOwned or another device
+        // a device opened before the pipeline and owned elsewhere, it is kept across Dispose_.
+        // without it Init_ opens devOwned. dev is the one of the two in use from Init_ to Dispose_
+        SSG::UsrpB200::Device *devPreinit = nullptr;
+        std::unique_ptr<SSG::UsrpB200::Device> devOwned;
+        SSG::UsrpB200::Device *dev = nullptr;
 
         std::unique_ptr<SSG::UsrpB200::TxStream> stream;
+
+        // the system time the device time 0 was set at
+        std::chrono::system_clock::time_point deviceTimeZero;
 
         void Init_() override;
         void Dispose_() override;
         void Start() override;
         void Stop() override;
-        void Take(SCGIQPacket &packet) override;
+        void Take(const std::vector<std::span<const SCGSample>> &channels, std::optional<std::chrono::system_clock::time_point> time) override;
+        void Flush() override;
     };
 
 }

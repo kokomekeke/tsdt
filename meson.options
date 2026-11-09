@@ -20,15 +20,15 @@ option(
 )
 
 option(
-    'build_mqtt_examples',
-    type: 'boolean',
-    value: true,
-    description: 'Build mqtt examples from'
-)
-
-option(
     'build_scg_lint',
     type: 'boolean',
     value: true,
     description: 'Build scglint.exe, a hardware-free json validation utility'
+)
+
+option(
+    'have_ssp',
+    type: 'boolean',
+    value: true,
+    description: 'Build with the ssp gnss engine. Without it a spoofer can only be mocked'
 )

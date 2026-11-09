@@ -35,6 +35,25 @@ namespace Sagax::SCG {
             }
         };
 
+        struct GainUpdateParser : public JsonObjectParser<Rid::GainUpdate> {
+            struct ValueParser : public JsonObjectParser<Rid::GainUpdate::Value> {
+                ValueParser() {
+                    AddParam(&Rid::GainUpdate::Value::t, JsonPrimitiveParser<double>{}, "t");
+                    AddParam(&Rid::GainUpdate::Value::gain_db, JsonPrimitiveParser<double>{}, "gain");
+                }
+            };
+
+            GainUpdateParser() {
+                AddParam(&Rid::GainUpdate::radioId, JsonPrimitiveParser<std::string>{}, "radio_id");
+                AddParam(&Rid::GainUpdate::channelId, JsonPrimitiveParser<std::int32_t>{}, "channel_id");
+                AddParam(&Rid::GainUpdate::stepInterval_s, JsonPrimitiveParser<double>{}, "step_interval_s");
+                auto p0 = AddParam(&Rid::GainUpdate::values, JsonArrayParser<Rid::GainUpdate::Value>{}, "values");
+
+                p0->SetItemParser(ValueParser{});
+                p0->SetSizeRange(1, std::nullopt);
+            }
+        };
+
         struct InterferenceSourceParser : public JsonObjectParser<Rid::InterferenceSource> {
 
             struct InterferenceVariantParser : public JsonVariantParser<Rid::InterferenceSource::Variant> {
@@ -66,19 +85,19 @@ namespace Sagax::SCG {
                     struct TrajectoryItemParser : public JsonObjectParser<Rid::InterferenceSource::Spoofing::TrajectoryItem> {
                         TrajectoryItemParser() {
                             AddParam(&Rid::InterferenceSource::Spoofing::TrajectoryItem::t, JsonPrimitiveParser<double>{}, "t");
-                            AddParam(&Rid::InterferenceSource::Spoofing::TrajectoryItem::longitude, JsonPrimitiveParser<double>{}, "longitude");
-                            AddParam(&Rid::InterferenceSource::Spoofing::TrajectoryItem::latitude, JsonPrimitiveParser<double>{}, "latitude");
-                            AddParam(&Rid::InterferenceSource::Spoofing::TrajectoryItem::altitude, JsonPrimitiveParser<double>{}, "altitude");
+                            AddParam(&Rid::InterferenceSource::Spoofing::TrajectoryItem::longitude, JsonPrimitiveParser<double>{}, "longitude_deg");
+                            AddParam(&Rid::InterferenceSource::Spoofing::TrajectoryItem::latitude, JsonPrimitiveParser<double>{}, "latitude_deg");
+                            AddParam(&Rid::InterferenceSource::Spoofing::TrajectoryItem::altitude, JsonPrimitiveParser<double>{}, "altitude_m");
                         }
                     };
 
                     SpoofingParser() {
                         AddParam(&Rid::InterferenceSource::Spoofing::constellation, ConstellationParser{}, "constellation");
-                        auto p0 = AddParam(&Rid::InterferenceSource::Spoofing::pnrList, JsonArrayParser<std::int32_t>{}, "pnr_list");
+                        auto p0 = AddParam(&Rid::InterferenceSource::Spoofing::prnList, JsonArrayParser<std::int32_t>{}, "prn_list");
                         auto p1 = AddParam(&Rid::InterferenceSource::Spoofing::trajectory, JsonArrayParser<Rid::InterferenceSource::Spoofing::TrajectoryItem>{}, "trajectory");
 
                         p0->SetItemParser(JsonPrimitiveParser<std::int32_t>{});
-                        p0->SetSizeRange(1, 210);
+                        p0->SetSizeRange(0, 210);
 
                         p1->SetItemParser(TrajectoryItemParser{});
                         p1->SetSizeRange(1, std::nullopt);
@@ -111,13 +130,16 @@ namespace Sagax::SCG {
                 AddParam(&Rid::metadata, MetadataParser{}, "metadata");
                 AddParam(&Rid::globalSettings, GlobalSettingsParser{}, "global_settings");
                 auto p0 = AddParam(&Rid::radioSettings, JsonArrayParser<Rid::RadioSettings>{}, "radio_settings");
-                auto p1 = AddParam(&Rid::interferenceSources, JsonArrayParser<Rid::InterferenceSource>{}, "interference_sources");
+                auto p1 = AddParamDef(&Rid::gainUpdates, JsonArrayParser<Rid::GainUpdate>{}, std::vector<Rid::GainUpdate>{}, "gain_updates");
+                auto p2 = AddParam(&Rid::interferenceSources, JsonArrayParser<Rid::InterferenceSource>{}, "interference_sources");
 
                 p0->SetItemParser(RadioSettingsParser{});
                 p0->SetSizeRange(1, std::nullopt);
 
-                p1->SetItemParser(InterferenceSourceParser{});
-                p1->SetSizeRange(1, std::nullopt);
+                p1->SetItemParser(GainUpdateParser{});
+
+                p2->SetItemParser(InterferenceSourceParser{});
+                p2->SetSizeRange(1, std::nullopt);
             }
         };
 
@@ -126,8 +148,8 @@ namespace Sagax::SCG {
         struct CommandMessageJsonParser : Json::JsonObjectParser<CommandMessage> {
             struct TestSetupParser : Json::JsonObjectParser<CommandMessage::TestSetup> {
                 TestSetupParser() {
-                    AddParam(&CommandMessage::TestSetup::scenario, Json::JsonPrimitiveParser<std::string>{}, "scenario");
-                    AddParam(&CommandMessage::TestSetup::time, Json::JsonPrimitiveParser<std::string>{}, "time");
+                    AddParam(&CommandMessage::TestSetup::scenarioUrl, Json::JsonPrimitiveParser<std::string>{}, "scenario_url");
+                    AddParam(&CommandMessage::TestSetup::startTime, Json::JsonPrimitiveParser<std::string>{}, "start_time");
                     AddParam(&CommandMessage::TestSetup::testId, Json::JsonPrimitiveParser<std::string>{}, "test_id");
                 }
             };
@@ -138,11 +160,29 @@ namespace Sagax::SCG {
                 }
             };
 
+            struct TestStartParser : Json::JsonObjectParser<CommandMessage::TestStart> {
+                TestStartParser() {
+                    AddParam(&CommandMessage::TestStart::testId, Json::JsonPrimitiveParser<std::string>{}, "test_id");
+                }
+            };
+
+            // the commands that carry nothing all read the same way
+            template<typename T>
+            struct EmptyParser : Json::JsonObjectParser<T> {
+                EmptyParser() {
+                }
+            };
+
             struct CommandMessageVariantParser : Json::JsonVariantParser<CommandMessage::Variant> {
                 CommandMessageVariantParser() {
                     typeTagKey = "command";
-                    AddAlt<CommandMessage::TestSetup>("TestSetup", "extras", TestSetupParser{});
-                    AddAlt<CommandMessage::TestCancel>("TestCancel", "extras", TestCancelParser{});
+                    AddAlt<CommandMessage::TestSetup>("TEST_SETUP", "extras", TestSetupParser{});
+                    AddAlt<CommandMessage::TestCancel>("TEST_CANCEL", "extras", TestCancelParser{});
+                    AddAlt<CommandMessage::IntStop>("INT_STOP", "extras", EmptyParser<CommandMessage::IntStop>{});
+                    AddAlt<CommandMessage::IntStart>("INT_START", "extras", EmptyParser<CommandMessage::IntStart>{});
+                    AddAlt<CommandMessage::TestStart>("TEST_START", "extras", TestStartParser{});
+                    AddAlt<CommandMessage::TestUpdate>("TEST_UPDATE", "extras", EmptyParser<CommandMessage::TestUpdate>{});
+                    AddAlt<CommandMessage::TestEnd>("TEST_END", "extras", EmptyParser<CommandMessage::TestEnd>{});
                 }
             };
 
@@ -153,86 +193,165 @@ namespace Sagax::SCG {
             }
         };
 
-        struct StatusMessageJsonParser : Json::JsonObjectParser<StatusMessage> {
-            StatusMessageJsonParser() {
-                auto p0 = AddParam(&StatusMessage::active, JsonArrayParser<Rid::InterferenceSource>{}, "active");
-                p0->SetItemParser(InterferenceSourceParser{});
+        struct TestStatusMessageJsonParser : Json::JsonObjectParser<TestStatusMessage> {
+            struct TestStatusParser : Json::JsonEnumParser<TestStatusMessage::TestStatus> {
+                TestStatusParser() {
+                    AddEnumerator(TestStatusMessage::TestStatus::TEST_INIT, "TEST_INIT");
+                    AddEnumerator(TestStatusMessage::TestStatus::TEST_PREPARE, "TEST_PREPARE");
+                    AddEnumerator(TestStatusMessage::TestStatus::TEST_READY, "TEST_READY");
+                    AddEnumerator(TestStatusMessage::TestStatus::TEST_RUNNING, "TEST_RUNNING");
+                    AddEnumerator(TestStatusMessage::TestStatus::TEST_COMPLETED, "TEST_COMPLETED");
+                    AddEnumerator(TestStatusMessage::TestStatus::TEST_FAILED, "TEST_FAILED");
+                }
+            };
+
+            TestStatusMessageJsonParser() {
+                AddParam(&TestStatusMessage::timestamp, Json::JsonPrimitiveParser<std::string>{}, "timestamp");
+                AddParam(&TestStatusMessage::testId, Json::JsonPrimitiveParser<std::string>{}, "test_id");
+                AddParam(&TestStatusMessage::testStatus, TestStatusParser{}, "test_status");
             }
         };
 
-        struct ErrorMessageJsonParser : Json::JsonObjectParser<ErrorMessage> {
-            ErrorMessageJsonParser() {
-                AddParam(&ErrorMessage::message, Json::JsonPrimitiveParser<std::string>{}, "message");
+        struct SignalStatusMessageJsonParser : Json::JsonObjectParser<SignalStatusMessage> {
+            struct SignalStatusParser : Json::JsonEnumParser<SignalStatusMessage::SignalStatus> {
+                SignalStatusParser() {
+                    AddEnumerator(SignalStatusMessage::SignalStatus::none, "none");
+                    AddEnumerator(SignalStatusMessage::SignalStatus::jamming, "jamming");
+                    AddEnumerator(SignalStatusMessage::SignalStatus::spoofing, "spoofing");
+                }
+            };
+
+            // serializes as an empty object, and any content it arrives with is ignored
+            struct DescriptionParser : Json::JsonObjectParser<SignalStatusMessage::Description> {};
+
+            SignalStatusMessageJsonParser() {
+                AddParam(&SignalStatusMessage::timestamp, Json::JsonPrimitiveParser<std::string>{}, "timestamp");
+                AddParam(&SignalStatusMessage::type, SignalStatusParser{}, "type");
+                AddParam(&SignalStatusMessage::description, DescriptionParser{}, "description");
+            }
+        };
+
+        struct SessionLogMessageJsonParser : Json::JsonObjectParser<SessionLogMessage> {
+            struct SubsystemParser : Json::JsonEnumParser<SessionLogMessage::Subsystem> {
+                SubsystemParser() {
+                    AddEnumerator(SessionLogMessage::Subsystem::vdl, "vdl");
+                    AddEnumerator(SessionLogMessage::Subsystem::gt, "gt");
+                    AddEnumerator(SessionLogMessage::Subsystem::rsg, "rsg");
+                    AddEnumerator(SessionLogMessage::Subsystem::tms, "tms");
+                    AddEnumerator(SessionLogMessage::Subsystem::dc, "dc");
+                }
+            };
+
+            struct SeverityParser : Json::JsonEnumParser<SessionLogMessage::Severity> {
+                SeverityParser() {
+                    AddEnumerator(SessionLogMessage::Severity::error, "error");
+                    AddEnumerator(SessionLogMessage::Severity::warning, "warning");
+                    AddEnumerator(SessionLogMessage::Severity::info, "info");
+                    AddEnumerator(SessionLogMessage::Severity::debug, "debug");
+                    AddEnumerator(SessionLogMessage::Severity::trace, "trace");
+                }
+            };
+
+            SessionLogMessageJsonParser() {
+                AddParam(&SessionLogMessage::eventId, Json::JsonPrimitiveParser<std::string>{}, "event_id");
+                AddParam(&SessionLogMessage::timestamp, Json::JsonPrimitiveParser<std::string>{}, "timestamp");
+                AddParamOpt(&SessionLogMessage::sessionId, Json::JsonPrimitiveParser<std::string>{}, "session_id");
+                AddParam(&SessionLogMessage::subsystem, SubsystemParser{}, "subsystem");
+                AddParam(&SessionLogMessage::severity, SeverityParser{}, "severity");
+                AddParam(&SessionLogMessage::message, Json::JsonPrimitiveParser<std::string>{}, "message");
+            }
+        };
+
+        struct SavedTestJsonParser : Json::JsonObjectParser<SavedTest> {
+            struct GnssParser : Json::JsonObjectParser<SavedTest::Gnss> {
+                GnssParser() {
+                    AddParam(&SavedTest::Gnss::prerecord, Json::JsonPrimitiveParser<bool>{}, "prerecord_gnss");
+                    AddParam(&SavedTest::Gnss::mock, Json::JsonPrimitiveParser<bool>{}, "mock_gnss");
+                    AddParam(&SavedTest::Gnss::ephemerisFile, Json::JsonPrimitiveParser<std::string>{}, "gnss_ephemeris_file");
+                }
+            };
+
+            SavedTestJsonParser() {
+                AddParam(&SavedTest::command, CommandMessageJsonParser::TestSetupParser{}, "command");
+                AddParam(&SavedTest::status, TestStatusMessageJsonParser::TestStatusParser{}, "status");
+                AddParam(&SavedTest::authorized, Json::JsonPrimitiveParser<bool>{}, "authorized");
+                AddParam(&SavedTest::gnss, GnssParser{}, "gnss");
             }
         };
 
         InterferenceSourceParser interferenceSourceParser;
         RidParser ridParser;
         CommandMessageJsonParser commandMessageParser;
-        StatusMessageJsonParser statusMessageParser;
-        ErrorMessageJsonParser errorMessageParser;
+        TestStatusMessageJsonParser testStatusMessageParser;
+        SignalStatusMessageJsonParser signalStatusMessageParser;
+        SessionLogMessageJsonParser sessionLogMessageParser;
+        SavedTestJsonParser savedTestParser;
 
     }
 
 
-    Rid ParseRid(const std::string &s) {
-        Json::JsonHandle j = Json::ParseJson(s);
-        Rid rid;
-        ridParser.Parse(j, rid);
-        return rid;
+    bool ParseRid(const std::string &s, Rid &out, Json::JsonIssues &e) {
+        return Json::ParseDocument<Rid>(ridParser, s, out, e);
     }
 
-    std::string SerializeRid(const Rid &t) {
-        Json::JsonHandle j;
-        ridParser.Serialize(t, j);
-        return Json::DumpJson(j, true);
+    std::optional<std::string> SerializeRid(const Rid &t, Json::JsonIssues &e) {
+        return Json::SerializeDocument<Rid>(ridParser, t, true, e);
     }
 
-    std::string SerializeRidInterferenceSource(const Rid &t, std::int32_t i) {
-        Json::JsonHandle j;
-        interferenceSourceParser.Serialize(t.interferenceSources[i], j);
-        return Json::DumpJson(j, false);
+    std::optional<std::string> SerializeRidInterferenceSource(
+        const Rid &t,
+        std::int32_t i,
+        Json::JsonIssues &e
+    ) {
+        if(i < 0 || std::size_t(i) >= t.interferenceSources.size()) {
+            e.AddError(std::format("no interference source at index {}", i));
+            return std::nullopt;
+        }
+        return Json::SerializeDocument<Rid::InterferenceSource>(
+            interferenceSourceParser, t.interferenceSources[i], false, e
+        );
     }
 
 
 
-    CommandMessage ParseCommandMessage(const std::string &s) {
-        Json::JsonHandle j = Json::ParseJson(s);
-        CommandMessage msg;
-        commandMessageParser.Parse(j, msg);
-        return msg;
+    bool ParseCommandMessage(const std::string &s, CommandMessage &out, Json::JsonIssues &e) {
+        return Json::ParseDocument<CommandMessage>(commandMessageParser, s, out, e);
     }
 
-    std::string SerializeCommandMessage(const CommandMessage &t) {
-        Json::JsonHandle j;
-        commandMessageParser.Serialize(t, j);
-        return Json::DumpJson(j, false);
+    std::optional<std::string> SerializeCommandMessage(const CommandMessage &t, Json::JsonIssues &e) {
+        return Json::SerializeDocument<CommandMessage>(commandMessageParser, t, false, e);
     }
 
-    StatusMessage ParseStatusMessage(const std::string &s) {
-        Json::JsonHandle j = Json::ParseJson(s);
-        StatusMessage msg;
-        statusMessageParser.Parse(j, msg);
-        return msg;
+    bool ParseTestStatusMessage(const std::string &s, TestStatusMessage &out, Json::JsonIssues &e) {
+        return Json::ParseDocument<TestStatusMessage>(testStatusMessageParser, s, out, e);
     }
 
-    std::string SerializeStatusMessage(const StatusMessage &t) {
-        Json::JsonHandle j;
-        statusMessageParser.Serialize(t, j);
-        return Json::DumpJson(j, false);
+    std::optional<std::string> SerializeTestStatusMessage(const TestStatusMessage &t, Json::JsonIssues &e) {
+        return Json::SerializeDocument<TestStatusMessage>(testStatusMessageParser, t, false, e);
     }
 
-    ErrorMessage ParseErrorMessage(const std::string &s) {
-        Json::JsonHandle j = Json::ParseJson(s);
-        ErrorMessage msg;
-        errorMessageParser.Parse(j, msg);
-        return msg;
+    bool ParseSignalStatusMessage(const std::string &s, SignalStatusMessage &out, Json::JsonIssues &e) {
+        return Json::ParseDocument<SignalStatusMessage>(signalStatusMessageParser, s, out, e);
     }
 
-    std::string SerializeErrorMessage(const ErrorMessage &t) {
-        Json::JsonHandle j;
-        errorMessageParser.Serialize(t, j);
-        return Json::DumpJson(j, false);
+    std::optional<std::string> SerializeSignalStatusMessage(const SignalStatusMessage &t, Json::JsonIssues &e) {
+        return Json::SerializeDocument<SignalStatusMessage>(signalStatusMessageParser, t, false, e);
+    }
+
+    bool ParseSessionLogMessage(const std::string &s, SessionLogMessage &out, Json::JsonIssues &e) {
+        return Json::ParseDocument<SessionLogMessage>(sessionLogMessageParser, s, out, e);
+    }
+
+    std::optional<std::string> SerializeSessionLogMessage(const SessionLogMessage &t, Json::JsonIssues &e) {
+        return Json::SerializeDocument<SessionLogMessage>(sessionLogMessageParser, t, false, e);
+    }
+
+    bool ParseSavedTest(const std::string &s, SavedTest &out, Json::JsonIssues &e) {
+        return Json::ParseDocument<SavedTest>(savedTestParser, s, out, e);
+    }
+
+    std::optional<std::string> SerializeSavedTest(const SavedTest &t, Json::JsonIssues &e) {
+        return Json::SerializeDocument<SavedTest>(savedTestParser, t, true, e);
     }
 
 }

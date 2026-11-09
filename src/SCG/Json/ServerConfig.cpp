@@ -39,8 +39,9 @@ namespace Sagax::SCG {
                 AddParam(&ServerConfig::Mqtt::brokerHost, JsonPrimitiveParser<std::string>{}, "broker_host");
                 AddParam(&ServerConfig::Mqtt::brokerPort, JsonPrimitiveParser<std::int32_t>{}, "broker_port");
                 AddParam(&ServerConfig::Mqtt::commandTopic, JsonPrimitiveParser<std::string>{}, "command_topic");
-                AddParam(&ServerConfig::Mqtt::logTopic, JsonPrimitiveParser<std::string>{}, "log_topic");
-                AddParam(&ServerConfig::Mqtt::errorTopic, JsonPrimitiveParser<std::string>{}, "error_topic");
+                AddParam(&ServerConfig::Mqtt::signalLogTopic, JsonPrimitiveParser<std::string>{}, "signal_log_topic");
+                AddParam(&ServerConfig::Mqtt::testLogTopic, JsonPrimitiveParser<std::string>{}, "test_log_topic");
+                AddParam(&ServerConfig::Mqtt::errorLogTopic, JsonPrimitiveParser<std::string>{}, "error_log_topic");
             }
         };
 
@@ -48,9 +49,14 @@ namespace Sagax::SCG {
             ServerConfigParser() {
                 AddParam(&ServerConfig::recordingDir, JsonPrimitiveParser<std::string>{}, "recording_directory");
                 AddParam(&ServerConfig::mockRadios, JsonPrimitiveParser<bool>{}, "mock_radios");
+                AddParamDef(&ServerConfig::mockGnss, JsonPrimitiveParser<bool>{}, false, "mock_gnss");
+                AddParamDef(&ServerConfig::prerecordGnss, JsonPrimitiveParser<bool>{}, true, "prerecord_gnss");
+                AddParamDef(&ServerConfig::gnssPrepareRate, JsonPrimitiveParser<double>{}, 1.0, "gnss_prepare_rate");
+                AddParamDef(&ServerConfig::logMqtt, JsonPrimitiveParser<bool>{}, true, "log_mqtt");
                 AddParam(&ServerConfig::statusUpdatePeriod_s, JsonPrimitiveParser<double>{}, "status_update_period_s");
                 AddParam(&ServerConfig::startAhead_s, JsonPrimitiveParser<double>{}, "start_ahead_s");
                 AddParamDef(&ServerConfig::scenarioFetchTimeout_s, JsonPrimitiveParser<double>{}, 2.0, "scenario_fetch_timeout_s");
+                AddParamDef(&ServerConfig::gnssEphemerisFile, JsonPrimitiveParser<std::string>{}, std::string(""), "gnss_ephemeris_file");
                 auto p0 = AddParam(&ServerConfig::radios, JsonArrayParser<ServerConfig::Radio>{}, "radios");
                 AddParam(&ServerConfig::mqtt, MqttParser{}, "mqtt");
 
@@ -61,17 +67,12 @@ namespace Sagax::SCG {
         ServerConfigParser serverConfigParser;
     }
 
-    ServerConfig ParseServerConfig(const std::string &s) {
-        JsonHandle j = Json::ParseJson(s);
-        ServerConfig cfg;
-        serverConfigParser.Parse(j, cfg);
-        return cfg;
+    bool ParseServerConfig(const std::string &s, ServerConfig &out, Json::JsonIssues &e) {
+        return Json::ParseDocument<ServerConfig>(serverConfigParser, s, out, e);
     }
 
-    std::string SerializeServerConfig(const ServerConfig &t) {
-        JsonHandle j;
-        serverConfigParser.Serialize(t, j);
-        return Json::DumpJson(j, true);
+    std::optional<std::string> SerializeServerConfig(const ServerConfig &t, Json::JsonIssues &e) {
+        return Json::SerializeDocument<ServerConfig>(serverConfigParser, t, true, e);
     }
 
 

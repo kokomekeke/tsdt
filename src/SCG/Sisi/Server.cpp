@@ -2,7 +2,6 @@
 #include <thread>
 #include <chrono>
 #include <string>
-#include <set>
 #include <vector>
 #include <memory>
 #include <algorithm>
@@ -16,329 +15,42 @@
 #include <mutex>
 #include <condition_variable>
 #include <variant>
-#include "Vendored/argparse/argparse.hpp"
+#include <set>
+#include <future>
+#include <stop_token>
 #include "Common/Logger.hpp"
 #include "Common/Defer.hpp"
 #include "Common/ThreadPool.hpp"
-#include "Pipeline/PpController.hpp"
-#include "Pipeline/RtcController.hpp"
-#include "SCG/Scenario/Scenario.hpp"
-#include "SCG/Scenario/Validate.hpp"
-#include "SCG/Json/Scenario.hpp"
-#include "SCG/ScenarioTransform/BuildPipeline.hpp"
-#include "SCG/ScenarioTransform/ScenarioRunnerContext.hpp"
-#include "SCG/ScenarioTransform/Transform.hpp"
+#include "SCG/Scenario/ScenarioPipeline.hpp"
 #include "SCG/Json/Rid.hpp"
 #include "SCG/Json/ServerConfig.hpp"
 #include "SCG/Utility/Fetch.hpp"
 #include "SCG/Utility/SignalHandler.hpp"
-#include "MqttClient.hpp"
-#include "RidTransform.hpp"
+#include "SCG/Sisi/ServerParameters.hpp"
+#include "SCG/Sisi/TsdTransform.hpp"
+#include "SCG/Utility/TimeFormat.hpp"
+#include "SCG/Utility/Uuid.hpp"
+#include "SCG/Utility/WaitUntil.hpp"
 
-using namespace Sagax;
-using namespace Sagax::SCG;
+#include "Server.hpp"
 
-struct Parameters {
-    bool success;
-    // --help and --version write their text and end the run, there is nothing else to do
-    bool helpRequested;
-    std::string error;
-    std::string configPath;
-};
+namespace Sagax::SCG::Server {
 
-struct ProgramParser {
-    Parameters params;
-    argparse::ArgumentParser program;
+    namespace {
 
-    // exit_on_default_arguments is off so that --help and --version come back here
-    // instead of calling std::exit, which would skip every destructor on the way out
-    ProgramParser() : program("scgserver.exe", "1.0", argparse::default_arguments::all, false) {
-        program.add_argument("config_path")
-            .help("path to configuration .json");
-    }
-
-    std::string Help() {
-        return program.help().str();
-    }
-
-    void Parse(int argc, char **argv) {
-        params.helpRequested = false;
-
-        std::string parseError;
-        try {
-            program.parse_args(argc, argv);
-            params.configPath = program.get<std::string>("config_path");
-        }
-        catch(const std::exception &e) {
-            parseError = e.what();
+        CommandError ReadCommand(const std::string &payload, CommandMessage &out) {
+            Json::JsonIssues issues;
+            if(!SCG::ParseCommandMessage(payload, out, issues)) {
+                return std::format("could not parse command:\n{}", issues.Format());
+            }
+            return {};
         }
 
-        // the help text is written while the arguments are read and the missing ones are
-        // only reported after that, so the request is answered before the error is looked at
-        if(program.is_used("--help") || program.is_used("--version")) {
-            params.helpRequested = true;
-            params.success = true;
-            return;
-        }
-        if(!parseError.empty()) {
-            params.success = false;
-            params.error = parseError;
-            return;
-        }
-
-        params.success = true;
-    }
-};
-
-// an empty string means the step succeeded. the steps below and the command handlers all
-// return one of these, the caller at the boundary publishes it. an exception from here on
-// means the code did something it was not supposed to, not that the input was bad
-using CommandError = std::string;
-
-// runs the step and hands its error up to the caller if it produced one
-#define SCG_CHECK(expr)                 \
-    do {                                \
-        CommandError err_ = (expr);     \
-        if(!err_.empty()) {             \
-            return err_;                \
-        }                               \
-    } while(false)
-
-// the warnings and the errors are logged one by one, the first error is handed back
-static CommandError CheckValidity(const SCG::ValidationResult &validity, const char *what) {
-    for(auto &s : validity.warnings) {
-        Common::Logger::Warn("{}", s.c_str());
-    }
-    if(validity.errors.empty()) {
-        return {};
-    }
-    for(auto &s : validity.errors) {
-        Common::Logger::Error("{}", s.c_str());
-    }
-    return std::format("{} validation failed: {}", what, validity.errors.front());
-}
-
-// reads n digits starting at i into out and steps i past them
-static bool ReadDigits(const std::string &s, std::size_t &i, std::size_t n, int &out) {
-    if(i + n > s.size()) {
-        return false;
-    }
-    int value = 0;
-    for(std::size_t k = 0; k < n; ++k) {
-        char c = s[i + k];
-        if(c < '0' || c > '9') {
-            return false;
-        }
-        value = value * 10 + (c - '0');
-    }
-    i += n;
-    out = value;
-    return true;
-}
-
-static bool ReadLiteral(const std::string &s, std::size_t &i, char c) {
-    if(i >= s.size() || s[i] != c) {
-        return false;
-    }
-    ++i;
-    return true;
-}
-
-// the format is 2026-09-02T14:30:00+02:00. std::chrono::parse is not in every standard
-// library this builds against, so the fields are read out one at a time. the trailing
-// offset is how far the written time is ahead of utc, so it is subtracted to get the
-// instant. a Z stands for a zero offset and the colon inside the offset is optional
-static CommandError ParseStartTime(const std::string &s, std::chrono::system_clock::time_point &out) {
-    std::size_t i = 0;
-    int year = 0;
-    int month = 0;
-    int day = 0;
-    int hour = 0;
-    int minute = 0;
-    int second = 0;
-
-    bool fields =
-        ReadDigits(s, i, 4, year) && ReadLiteral(s, i, '-') &&
-        ReadDigits(s, i, 2, month) && ReadLiteral(s, i, '-') &&
-        ReadDigits(s, i, 2, day) && ReadLiteral(s, i, 'T') &&
-        ReadDigits(s, i, 2, hour) && ReadLiteral(s, i, ':') &&
-        ReadDigits(s, i, 2, minute) && ReadLiteral(s, i, ':') &&
-        ReadDigits(s, i, 2, second);
-    if(!fields) {
-        return std::format("could not parse starting time: \"{}\"", s);
     }
 
-    std::chrono::minutes offset{0};
-    if(i < s.size() && (s[i] == 'Z' || s[i] == 'z')) {
-        ++i;
-    }
-    else if(i < s.size() && (s[i] == '+' || s[i] == '-')) {
-        int sign = s[i] == '-' ? -1 : 1;
-        ++i;
-        int offsetHour = 0;
-        int offsetMinute = 0;
-        if(!ReadDigits(s, i, 2, offsetHour)) {
-            return std::format("could not parse starting time: \"{}\"", s);
-        }
-        ReadLiteral(s, i, ':');
-        if(!ReadDigits(s, i, 2, offsetMinute)) {
-            return std::format("could not parse starting time: \"{}\"", s);
-        }
-        offset = sign * (std::chrono::hours(offsetHour) + std::chrono::minutes(offsetMinute));
-    }
-    else {
-        return std::format("starting time has no utc offset: \"{}\"", s);
-    }
-    if(i != s.size()) {
-        return std::format("could not parse starting time: \"{}\"", s);
-    }
-
-    std::chrono::year_month_day date{
-        std::chrono::year(year),
-        std::chrono::month(unsigned(month)),
-        std::chrono::day(unsigned(day))
-    };
-    if(!date.ok()) {
-        return std::format("starting time is not a valid date: \"{}\"", s);
-    }
-    if(hour > 23 || minute > 59 || second > 59) {
-        return std::format("starting time is not a valid time of day: \"{}\"", s);
-    }
-
-    out = std::chrono::sys_days(date)
-        + std::chrono::hours(hour)
-        + std::chrono::minutes(minute)
-        + std::chrono::seconds(second)
-        - offset;
-
-    if(out <= std::chrono::system_clock::now()) {
-        return std::format("starting time is in the past: \"{}\"", s);
-    }
-    return {};
-}
-
-// the id names a directory under the configured recording directory
-static CommandError CheckTestId(const std::string &testId) {
-    if(testId.empty()
-        || testId == "."
-        || testId == ".."
-        || testId.find_first_of("/\\:*?\"<>|") != std::string::npos
-    ) {
-        return std::format("test id cannot be used as a directory name: \"{}\"", testId);
-    }
-    return {};
-}
-
-// the parsers throw, so the conversion to a returned error happens here at the edge
-static CommandError ReadRid(const std::string &json, SCG::Rid &out) {
-    try {
-        out = SCG::ParseRid(json);
-    }
-    catch(const std::exception &e) {
-        return std::format("failed to parse RID: {}", e.what());
-    }
-    return {};
-}
-
-static CommandError MapRid(const SCG::ServerConfig &cfg, const SCG::Rid &rid, SCG::ScenarioRidMap &out) {
-    try {
-        out = SCG::MapRidToScenario(cfg, rid);
-    }
-    catch(const std::exception &e) {
-        return std::format("failed to build a scenario from the RID: {}", e.what());
-    }
-    return {};
-}
-
-static CommandError ReadCommand(const std::string &payload, CommandMessage &out) {
-    try {
-        out = SCG::ParseCommandMessage(payload);
-    }
-    catch(const std::exception &e) {
-        return std::format("could not parse command: {}", e.what());
-    }
-    return {};
-}
-
-static std::chrono::system_clock::duration Seconds(double seconds) {
-    return std::chrono::duration_cast<std::chrono::system_clock::duration>(
-        std::chrono::duration<double>(seconds)
-    );
-}
-
-// the incoming commands and the schedule are checked at this rate. it is the upper
-// bound on how late a step runs, the status period is layered on top of it
-constexpr std::chrono::milliseconds scheduleTick{50};
-
-struct ScheduledTest {
-    // pending: accepted, waiting for the recording pipeline
-    // recording: the recording pipeline is running for it
-    // ready: the recording is on disk
-    // playing: the playback pipeline is running for it
-    // done, failed: waiting to be removed from the list
-    enum struct State {
-        pending,
-        recording,
-        ready,
-        playing,
-        done,
-        failed
-    };
-
-    std::string testId;
-    std::chrono::system_clock::time_point time;
-    SCG::Rid rid;
-    SCG::Scenario scenario;
-    SCG::ScenarioRidMap scenarioMap;
-    std::string recordingDirectory;
-    State state = State::pending;
-};
-
-struct Program {
-private:
-    static Program instance;
-
-    // cleared by the signal callback, which runs on an ordinary thread and can take mtx.
-    // it starts true so that a signal arriving before the loop is entered still stops it
-    bool programRunning = true;
-    std::mutex mtx;
-    std::condition_variable cv;
-
-    ProgramParser parser;
-    MqttClient client;
-    SCG::ServerConfig config;
-    SCG::PipelineConfig pipelineConfig;
-
-    // the tests are held by pointer so that testRunning stays valid while the list is
-    // inserted into and erased from
-    std::vector<std::unique_ptr<ScheduledTest>> tests;
-    ScheduledTest *testRunning = nullptr;
-
-    // the controller dispatches its workers here. it is declared before ctx so that it
-    // is still alive when the controller ctx holds goes away. the pool grows on demand,
-    // the count is only the number of threads it keeps around
-    Common::ThreadPool threadPool{4};
-    SCG::ScenarioRunnerContext ctx;
-
-    // the event callbacks run on the sink module thread while it holds its own mutex.
-    // the controller takes those same module mutexes while stopping, so the callbacks
-    // take mtxStatus only and never mtx
-    std::mutex mtxStatus;
-    std::vector<std::int32_t> statusEventMap;
-    std::vector<Rid::InterferenceSource> statusSources;
-    std::set<std::int32_t> activeIfsIds;
-
-    // only the main loop touches these. the payload of the last publish is kept so that
-    // a change can be detected, nextStatus is when the same payload is sent again
-    std::string lastStatusPayload;
-    std::chrono::steady_clock::duration statusPeriod{};
-    std::chrono::steady_clock::time_point nextStatus;
-
-    void Configure() {
+    void Server::Configure() {
         pipelineConfig = SCG::PipelineConfig{};
         pipelineConfig.mockRadios = config.mockRadios;
-        // a mock device is built from the scenario alone, so nothing is opened for one.
-        // the radio types are checked in ValidateConfig, which runs before this
 #ifdef HAVE_USRP
         pipelineConfig.preinit.usrp.usePreinitOnly = true;
         if(!config.mockRadios) {
@@ -348,8 +60,9 @@ private:
                 }
                 if(std::holds_alternative<SCG::ServerConfig::Radio::UsrpB200>(v.variant)) {
                     auto &w = std::get<SCG::ServerConfig::Radio::UsrpB200>(v.variant);
-                    auto dev = SSG::UsrpB200::GetDevice(w.serial);
-                    Common::Assert(bool(dev), "failed to initialize radio");
+                    std::unique_ptr<SSG::UsrpB200::Device> dev;
+                    SSG::UsrpB200::Error error = SSG::UsrpB200::GetDevice(w.serial, dev);
+                    Common::Assert(error == SSG::UsrpB200::Error::none, std::format("failed to initialize radio: {}", SSG::UsrpB200::ToString(error)));
                     pipelineConfig.preinit.usrp.devices[w.serial] = std::move(dev);
                 }
             }
@@ -364,28 +77,98 @@ private:
                 }
                 if(std::holds_alternative<SCG::ServerConfig::Radio::Sidekiq>(v.variant)) {
                     auto &w = std::get<SCG::ServerConfig::Radio::Sidekiq>(v.variant);
-                    // libsidekiq holds the card state, so it is brought up before any
-                    // device is opened. the call does nothing after the first one
-                    Common::Assert(SSG::Sidekiq::LibraryInit(), "failed to initialize the sidekiq library");
-                    auto dev = SSG::Sidekiq::GetDevice(w.serial);
-                    Common::Assert(bool(dev), "failed to initialize radio");
+                    // has to run before a device is opened, later calls do nothing
+                    SSG::Sidekiq::Error error = SSG::Sidekiq::LibraryInit();
+                    Common::Assert(error == SSG::Sidekiq::Error::none, std::format("failed to initialize the sidekiq library: {}", SSG::Sidekiq::ToString(error)));
+                    std::unique_ptr<SSG::Sidekiq::Device> dev;
+                    error = SSG::Sidekiq::GetDevice(w.serial, dev);
+                    Common::Assert(error == SSG::Sidekiq::Error::none, std::format("failed to initialize radio: {}", SSG::Sidekiq::ToString(error)));
                     pipelineConfig.preinit.sidekiq.devices[w.serial] = std::move(dev);
                 }
             }
         }
 #endif
 
-        pipelineConfig.events.eventStart = [this](std::int32_t eventId) {
-            this->SetEventActive(eventId, true);
+        pipelineConfig.events.eventStart = [this](std::int32_t eventId, std::chrono::system_clock::time_point time) {
+            this->QueueSignalEvent(eventId, true, time);
         };
-        pipelineConfig.events.eventEnd = [this](std::int32_t eventId) {
-            this->SetEventActive(eventId, false);
+        pipelineConfig.events.eventEnd = [this](std::int32_t eventId, std::chrono::system_clock::time_point time) {
+            this->QueueSignalEvent(eventId, false, time);
         };
     }
 
-    // the pipeline holds the preinitialized devices while it runs, so this is only
-    // reached once it is down
-    void ReleaseRadios() {
+    void Server::ConfigureMqtt() {
+        MqttClient::Configuration mqttConfig;
+        mqttConfig.host = config.mqtt.brokerHost;
+        mqttConfig.port = config.mqtt.brokerPort;
+        mqttConfig.subscribeTopics = { config.mqtt.commandTopic };
+        mqttConfig.subscribeQos = commandQos;
+        mqttConfig.keepAlive_s = 60;
+        mqttConfig.clientId = "RSG";
+        mqttConfig.logMessages = config.logMqtt;
+        mqttConfig.reconnectDelays_ms = { 1000, 2000, 5000, 10000, 30000 };
+        mqttConfig.maxQueueSize = 200;
+        mqttConfig.onUpdate = [this]() {
+            this->cv.notify_all();
+        };
+        client.Configure(std::move(mqttConfig));
+    }
+
+    void Server::QueueSignalEvent(std::int32_t eventId, bool active, std::chrono::system_clock::time_point time) {
+        {
+            std::unique_lock lck(mtx);
+            signalEvents.insert({ time, SignalEvent{ eventId, active } });
+        }
+        cv.notify_all();
+    }
+
+    // a source can have more than one event, the active ones are tracked by event id
+    void Server::ApplySignalEvents() {
+        auto now = std::chrono::system_clock::now();
+        std::unique_lock lck(mtx);
+        while(!signalEvents.empty() && signalEvents.begin()->first <= now) {
+            const SignalEvent &event = signalEvents.begin()->second;
+            if(event.active) {
+                activeEventIds.insert(event.eventId);
+            }
+            else {
+                activeEventIds.erase(event.eventId);
+            }
+            signalEvents.erase(signalEvents.begin());
+        }
+    }
+
+    // only called while no pipeline runs
+    void Server::ClearSignalEvents() {
+        {
+            std::unique_lock lck(mtx);
+            signalEvents.clear();
+        }
+        activeEventIds.clear();
+    }
+
+    SignalStatusMessage::SignalStatus Server::CurrentSignalStatus() {
+
+        auto status = SignalStatusMessage::SignalStatus::none;
+        ScheduledTest *test = scheduler.Active();
+        if(test == nullptr || test->state != ScheduledTest::State::playing || !playingPart.has_value()) {
+            return status;
+        }
+        auto &part = test->scenario.parts[playingPart.value()];
+        for(std::int32_t eventId : activeEventIds) {
+            Common::Assert(eventId >= 0 && std::size_t(eventId) < part.eventSources.size(), "the event is not in the layout of the pipeline");
+            const SCG::TsdScenario::EventSource &eventSource = part.eventSources[std::size_t(eventId)];
+            const SCG::Rid &rid = test->scenario.rids[std::size_t(eventSource.iStep)].value();
+            if(std::holds_alternative<SCG::Rid::InterferenceSource::Spoofing>(rid.interferenceSources[std::size_t(eventSource.iSource)].variant)) {
+                return SignalStatusMessage::SignalStatus::spoofing;
+            }
+            status = SignalStatusMessage::SignalStatus::jamming;
+        }
+        return status;
+    }
+
+    // only called while no pipeline runs
+    void Server::ReleaseRadios() {
 #ifdef HAVE_USRP
         pipelineConfig.preinit.usrp.devices.clear();
         // uhd keeps dispatching log records on its own thread after the devices are gone
@@ -398,493 +181,519 @@ private:
 #endif
     }
 
-    bool StopRequested() {
+    bool Server::StopRequested() {
         std::unique_lock lck(mtx);
         return !programRunning;
     }
 
-    void SetEventActive(std::int32_t eventId, bool active) {
-        {
-            std::unique_lock lck(mtxStatus);
-            if(eventId < 0 || std::size_t(eventId) >= statusEventMap.size()) {
-                return;
-            }
-            std::int32_t ifsId = statusEventMap[eventId];
-            if(active) {
-                activeIfsIds.insert(ifsId);
-            }
-            else {
-                activeIfsIds.erase(ifsId);
-            }
+    void Server::Publish(
+        const std::string &topic,
+        std::uint8_t qos,
+        const std::optional<std::string> &payload,
+        const Json::JsonIssues &issues
+    ) {
+        if(!payload.has_value()) {
+            Common::Logger::Error(lh, "could not write a message for {}:\n{}", topic, issues.Format());
+            return;
         }
-        cv.notify_all();
-    }
-
-    void SetStatusSource(const ScheduledTest &test) {
-        std::unique_lock lck(mtxStatus);
-        statusEventMap = test.scenarioMap.eventMap;
-        statusSources = test.rid.interferenceSources;
-        activeIfsIds.clear();
-    }
-
-    void ClearStatusSource() {
-        std::unique_lock lck(mtxStatus);
-        statusEventMap.clear();
-        statusSources.clear();
-        activeIfsIds.clear();
-    }
-
-    void Publish(const std::string &topic, const std::string &payload) {
         MqttClient::Message message;
-        message.bytes.assign(payload.begin(), payload.end());
-        message.qos = 2;
+        message.bytes.assign(payload.value().begin(), payload.value().end());
+        message.qos = qos;
         message.retain = false;
         message.topic = topic;
         client.Push(std::move(message));
     }
 
-    void PublishError(const std::string &text) {
-        Common::Logger::Error("{}", text.c_str());
-        ErrorMessage message;
+    void Server::PublishLog(
+        SessionLogMessage::Severity severity,
+        const std::optional<std::string> &testId,
+        const std::string &text
+    ) {
+        if(severity == SessionLogMessage::Severity::error) {
+            Common::Logger::Error(lh, "{}", text.c_str());
+        }
+        else {
+            Common::Logger::Warn(lh, "{}", text.c_str());
+        }
+        SessionLogMessage message;
+        message.eventId = GenerateUuid(randomDevice);
+        message.timestamp = FormatIsoTime(std::chrono::system_clock::now());
+        message.sessionId = testId;
+        message.subsystem = SessionLogMessage::Subsystem::rsg;
+        message.severity = severity;
         message.message = text;
-        Publish(config.mqtt.errorTopic, SerializeErrorMessage(message));
+        Json::JsonIssues issues;
+        Publish(config.mqtt.errorLogTopic, sessionLogQos, SerializeSessionLogMessage(message, issues), issues);
     }
 
-    void PublishStatus() {
-        StatusMessage message;
-        {
-            std::unique_lock lck(mtxStatus);
-            for(std::int32_t ifsId : activeIfsIds) {
-                if(ifsId >= 0 && std::size_t(ifsId) < statusSources.size()) {
-                    message.active.push_back(statusSources[ifsId]);
-                }
-            }
-        }
-
-        // the payload is compared instead of flagging every place that changes the
-        // status. a completed mqtt publish does not change it, which is what stops the
-        // client wakeups from feeding back into another publish
-        std::string payload = SerializeStatusMessage(message);
+    void Server::PublishSignalStatus() {
+        auto status = CurrentSignalStatus();
         auto now = std::chrono::steady_clock::now();
-        if(payload == lastStatusPayload && now < nextStatus) {
+        if(lastSignalStatus == status && now < nextSignalStatus) {
             return;
         }
-        lastStatusPayload = payload;
-        nextStatus = now + statusPeriod;
-        Publish(config.mqtt.logTopic, payload);
+        lastSignalStatus = status;
+        nextSignalStatus = now + statusPeriod;
+
+        SignalStatusMessage message;
+        message.timestamp = FormatIsoTime(std::chrono::system_clock::now());
+        message.type = status;
+        Json::JsonIssues issues;
+        Publish(config.mqtt.signalLogTopic, signalStatusQos, SerializeSignalStatusMessage(message, issues), issues);
     }
 
-    // a playback holds the pipeline from start_ahead before its time until the scenario
-    // has run out, and only one pipeline runs at a time. the tests that are over stay in
-    // the list until UpdateSchedule erases them, so those are skipped
-    CommandError CheckOverlap(const std::string &testId, std::chrono::system_clock::time_point time, double duration) {
-        auto startAhead = Seconds(config.startAhead_s);
-
-        auto begin = time - startAhead;
-        auto end = time + Seconds(duration);
-        for(auto &t : tests) {
-            if(t->state == ScheduledTest::State::done || t->state == ScheduledTest::State::failed) {
-                continue;
-            }
-            auto otherBegin = t->time - startAhead;
-            auto otherEnd = t->time + Seconds(t->scenario.duration);
-            if(begin < otherEnd && otherBegin < end) {
-                double overlap_s = std::chrono::duration<double>(
-                    std::min(end, otherEnd) - std::max(begin, otherBegin)
-                ).count();
-                return std::format(
-                    "test \"{}\" overlaps test \"{}\" by {:.1f} s",
-                    testId, t->testId, overlap_s
-                );
-            }
+    CommandError Server::CancelTest(const CommandMessage::TestCancel &command) {
+        ScheduledTest *active = scheduler.Active();
+        if(active != nullptr && active->testId == command.testId) {
+            StopActive();
         }
-        return {};
+        return scheduler.Cancel(command.testId);
     }
 
-    // the recordings run on the same pipeline the playbacks use, one at a time, and a
-    // recording takes about as long as the playback it produces. they all have to be done
-    // before the earliest playback opens its window, or that playback finds the pipeline
-    // busy. a recording that is already under way is counted whole, its progress is not
-    // tracked
-    CommandError CheckRecordingQueue(const std::string &testId, std::chrono::system_clock::time_point time, double duration) {
-        auto startAhead = Seconds(config.startAhead_s);
-
-        double work = duration;
-        auto earliest = time - startAhead;
-        for(auto &t : tests) {
-            if(t->state == ScheduledTest::State::done || t->state == ScheduledTest::State::failed) {
-                continue;
-            }
-            if(t->state == ScheduledTest::State::pending || t->state == ScheduledTest::State::recording) {
-                work += t->scenario.duration;
-            }
-            earliest = std::min(earliest, t->time - startAhead);
+    // the test fails and its directory is removed
+    CommandError Server::StopTransmission() {
+        ScheduledTest *test = scheduler.Active();
+        if(test == nullptr) {
+            return "no test is running";
         }
-
-        auto queueEnd = std::chrono::system_clock::now() + Seconds(work);
-        if(queueEnd > earliest) {
-            double late_s = std::chrono::duration<double>(queueEnd - earliest).count();
+        if(test->state == ScheduledTest::State::preparing) {
             return std::format(
-                "test \"{}\" cannot be recorded in time, the recording queue would still be running "
-                "{:.1f} s after the first playback starts",
-                testId, late_s
+                "test \"{}\" is being prepared, nothing is being transmitted",
+                test->testId
             );
         }
-        return {};
-    }
 
-    CommandError ScheduleTest(const CommandMessage::TestSetup &command) {
-        std::chrono::system_clock::time_point time;
-        SCG_CHECK(ParseStartTime(command.time, time));
-        SCG_CHECK(CheckTestId(command.testId));
-        for(auto &t : tests) {
-            if(t->testId == command.testId) {
-                return std::format("test id already scheduled: \"{}\"", command.testId);
-            }
-        }
-
-        std::string json;
-        SCG_CHECK(SCG::Fetch(command.scenario, config.scenarioFetchTimeout_s, json));
-
-        SCG::Rid rid;
-        SCG_CHECK(ReadRid(json, rid));
-
-        Common::Logger::Info("validating RID..");
-        SCG_CHECK(CheckValidity(SCG::ValidateRid(config, rid), "RID"));
-        Common::Logger::Info("validation successful");
-
-        SCG::ScenarioRidMap scenarioMap;
-        SCG_CHECK(MapRid(config, rid, scenarioMap));
-        auto scenario = scenarioMap.scen;
-
-        Common::Logger::Info("validating scenario..");
-        SCG_CHECK(CheckValidity(SCG::ValidateScenario(scenario), "scenario"));
-        Common::Logger::Info("validation successful");
-
-        SCG_CHECK(CheckOverlap(command.testId, time, scenario.duration));
-        SCG_CHECK(CheckRecordingQueue(command.testId, time, scenario.duration));
-
-        auto test = std::make_unique<ScheduledTest>();
-        test->testId = command.testId;
-        test->time = time;
-        test->recordingDirectory = std::format("{}/{}", config.recordingDir, command.testId);
-        test->rid = std::move(rid);
-        test->scenario = std::move(scenario);
-        test->scenarioMap = std::move(scenarioMap);
-        test->state = ScheduledTest::State::pending;
-
-        tests.push_back(std::move(test));
-        Common::Logger::Info("test scheduled: {}", command.testId);
-        return {};
-    }
-
-    CommandError CancelTest(const CommandMessage::TestCancel &command) {
-        auto it = std::find_if(tests.begin(), tests.end(), [&](const std::unique_ptr<ScheduledTest> &t) {
-            return t->testId == command.testId;
-        });
-        if(it == tests.end()) {
-            return std::format("unknown test id: \"{}\"", command.testId);
-        }
-        if(testRunning == it->get()) {
+        std::string testId = test->testId;
+        if(playingPart.has_value()) {
             StopPipeline();
         }
-        tests.erase(it);
-        Common::Logger::Info("test cancelled: {}", command.testId);
+        scheduler.SetFailed(*test);
+        Common::Logger::Info(lh, "playback stopped: {}", testId);
+        // a setup with the same id may follow in the same batch of commands
+        scheduler.EraseFinished();
         return {};
     }
 
-    void StartPipeline(ScheduledTest &test) {
-        Common::Assert(testRunning == nullptr, "a pipeline is already running");
-        bool isPlayback = (test.state == ScheduledTest::State::ready);
+    void Server::StartPreparation(ScheduledTest &test) {
+        scheduler.SetPreparing(test);
+        Common::Logger::Info(lh, "preparation started: {}", test.testId);
 
-        ctx = SCG::ScenarioRunnerContext{};
-        try {
-            if(isPlayback) {
-                pipelineConfig.events.startTime = test.time;
-                auto b = SCG::BuildPlaybackPipeline(pipelineConfig, test.recordingDirectory);
-                ctx.pipeline = b.builder.Build();
-                ctx.resources = b.resources;
-                ctx.scenario = b.dir->GetScenario();
-                ctx.ownedResources.emplace_back(std::move(b.dir));
+        preparationStop = std::stop_source{};
+        preparation = threadPool.Dispatch(true, [this, &test, stop = preparationStop.get_token()]() {
+            std::string error;
+            try {
+                scheduler.Prepare(test, stop);
             }
-            else {
-                pipelineConfig.events.startTime = std::nullopt;
-                auto b = SCG::BuildRecordingPipeline(pipelineConfig, test.scenario, test.recordingDirectory);
-                ctx.pipeline = b.builder.Build();
-                ctx.resources = b.resources;
-                ctx.scenario = test.scenario;
-                ctx.ownedResources.emplace_back(std::move(b.dir));
+            catch(const std::exception &e) {
+                error = e.what();
             }
+            cv.notify_all();
+            return error;
+        });
+    }
+
+    bool Server::PreparationDone() {
+        return (
+            preparation.valid() &&
+            preparation.wait_for(std::chrono::seconds(0)) == std::future_status::ready
+        );
+    }
+
+    void Server::FinishPreparation(ScheduledTest &test) {
+        std::string error = preparation.get();
+        if(!error.empty()) {
+            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("could not prepare test \"{}\": {}", test.testId, error));
+            scheduler.SetFailed(test);
+            return;
         }
-        catch(const std::exception &e) {
-            PublishError(std::format("could not build pipeline for test \"{}\": {}", test.testId, e.what()));
-            test.state = ScheduledTest::State::failed;
+        scheduler.SetReady(test);
+        Common::Logger::Info(lh, "preparation finished: {}", test.testId);
+    }
+
+    // stops the preparation or the pipeline of the active test, the test keeps its state
+    void Server::StopActive() {
+        ScheduledTest *test = scheduler.Active();
+        if(test == nullptr) {
+            return;
+        }
+        if(test->state == ScheduledTest::State::preparing) {
+            preparationStop.request_stop();
+            preparation.wait();
+            preparation = {};
+            Common::Logger::Info(lh, "preparation stopped");
+        }
+        else if(playingPart.has_value()) {
+            StopPipeline();
+        }
+    }
+
+    void Server::StartPart(ScheduledTest &test) {
+        std::size_t iPart = test.nextPart;
+        scheduler.SetPartStarted(test);
+        auto &part = test.scenario.parts[iPart];
+
+        if(std::chrono::system_clock::now() >= part.time) {
+            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("part {} of test \"{}\" missed its starting time", iPart, test.testId));
+            scheduler.SetFailed(test);
             return;
         }
 
-        {
-            auto controller = std::make_unique<Sagax::Pipeline::PpController>();
-            controller->SetThreadPool(threadPool);
-            controller->Setup(ctx.pipeline, 32);
-            ctx.controller = std::move(controller);
+        std::string hotRadios;
+        if(!radioMonitor.RadiosReady(hotRadios)) {
+            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("part {} of test \"{}\" is not started, the radios are not ready: {}", iPart, test.testId, hotRadios));
+            scheduler.SetFailed(test);
+            return;
         }
-        ctx.controller->Reset();
+
+        ctx = std::move(part.pipeline);
+        ctx.Setup(threadPool, SCG::GetDefaultCpuThreadCount());
         try {
             ctx.Init();
         }
         catch(const std::exception &e) {
-            PublishError(std::format("could not initialize resources for test \"{}\": {}", test.testId, e.what()));
+            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("could not initialize resources for part {} of test \"{}\": {}", iPart, test.testId, e.what()));
             ctx.Dispose();
-            ctx.controller.reset();
-            test.state = ScheduledTest::State::failed;
+            ctx = SCG::ScenarioPipeline{};
+            scheduler.SetFailed(test);
             return;
         }
 
-        if(isPlayback) {
-            SetStatusSource(test);
-            test.state = ScheduledTest::State::playing;
+        ClearSignalEvents();
+        playingPart = iPart;
+        ctx.Start();
+        if(test.authorized) {
+            ctx.Authorize();
         }
-        else {
-            test.state = ScheduledTest::State::recording;
-        }
-        testRunning = &test;
-        ctx.controller->Start();
-        Common::Logger::Info("{} started: {}", isPlayback ? "playback" : "recording", test.testId);
+        radioMonitor.SetGainUpdates(part.gainUpdates);
+        Common::Logger::Info(lh, "part {} of test \"{}\" started, it plays at {}", iPart, test.testId, FormatIsoTime(part.time));
     }
 
-    // takes the pipeline down and leaves the test in the state it had
-    void StopPipeline() {
-        if(testRunning == nullptr) {
-            return;
-        }
-        ctx.controller->Stop(true);
-        ctx.controller->Join();
+    void Server::StopPipeline() {
+        radioMonitor.SetGainUpdates({});
+        ctx.Stop(false);
+        ctx.Join();
         ctx.Dispose();
-        ctx.controller.reset();
-        testRunning = nullptr;
-        ClearStatusSource();
-        Common::Logger::Info("pipeline stopped");
+        ctx = SCG::ScenarioPipeline{};
+        playingPart.reset();
+        ClearSignalEvents();
+        Common::Logger::Info(lh, "pipeline stopped");
     }
 
-    // called once the controller has left the running state on its own
-    void FinishPipeline() {
-        ScheduledTest &test = *testRunning;
+    // called once the pipeline of the part has stopped on its own
+    bool Server::FinishPart(ScheduledTest &test) {
+        std::size_t iPart = playingPart.value();
         bool failed = false;
 
-        ctx.controller->Join();
+        radioMonitor.SetGainUpdates({});
+        ctx.Join();
         try {
-            ctx.controller->Throw();
+            if(std::exception_ptr error = ctx.GetError()) {
+                std::rethrow_exception(error);
+            }
         }
         catch(const std::exception &e) {
-            PublishError(std::format("error running pipeline for test \"{}\": {}", test.testId, e.what()));
+            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("error running the pipeline of part {} of test \"{}\": {}", iPart, test.testId, e.what()));
             failed = true;
         }
         ctx.Dispose();
-        ctx.controller.reset();
-        testRunning = nullptr;
-        ClearStatusSource();
+        ctx = SCG::ScenarioPipeline{};
+        playingPart.reset();
+        ClearSignalEvents();
 
         if(failed) {
-            test.state = ScheduledTest::State::failed;
+            scheduler.SetFailed(test);
+            return false;
         }
-        else if(test.state == ScheduledTest::State::recording) {
-            test.state = ScheduledTest::State::ready;
-            Common::Logger::Info("recording finished: {}", test.testId);
+        Common::Logger::Info(lh, "part {} of test \"{}\" finished", iPart, test.testId);
+        return true;
+    }
+
+    // the test is playing from its time until its end, also between parts
+    void Server::UpdatePlayback(ScheduledTest &test, std::chrono::system_clock::time_point now) {
+        if(playingPart.has_value() && ctx.GetState() != Pipeline3::PipelineEngine::RunState::running) {
+            if(!FinishPart(test)) {
+                return;
+            }
         }
-        else {
-            test.state = ScheduledTest::State::done;
-            Common::Logger::Info("playback finished: {}", test.testId);
+        if(test.state == ScheduledTest::State::starting && now >= test.time) {
+            if(!test.authorized) {
+                if(playingPart.has_value()) {
+                    StopPipeline();
+                }
+                PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("test \"{}\" was not authorized by its starting time", test.testId));
+                scheduler.SetFailed(test);
+                return;
+            }
+            scheduler.SetPlaying(test);
+        }
+        if(playingPart.has_value()) {
+            return;
+        }
+        if(scheduler.PartDue(test, now)) {
+            StartPart(test);
+        }
+        else if(scheduler.PlaybackOver(test, now)) {
+            scheduler.SetDone(test);
+            Common::Logger::Info(lh, "playback finished: {}", test.testId);
         }
     }
 
-    void UpdateSchedule() {
+    // when the radios turn not ready, the pipeline of the active test is stopped at once and
+    // the test fails
+    void Server::UpdateRadios() {
+        {
+            std::unique_lock lck(mtx);
+            radiosTurnedNotReady = false;
+        }
+        ScheduledTest *test = scheduler.Active();
+        for(const std::string &warning : radioMonitor.TakeWarnings()) {
+            PublishLog(SessionLogMessage::Severity::warning, test == nullptr ? std::nullopt : std::optional(test->testId), warning);
+        }
+        std::string hotRadios;
+        bool ready = radioMonitor.RadiosReady(hotRadios);
+        if(ready == radiosReady) {
+            return;
+        }
+        radiosReady = ready;
+        if(ready) {
+            Common::Logger::Info(lh, "the radios are ready again");
+            return;
+        }
+        std::optional<std::size_t> stoppedPart = playingPart;
+        if(stoppedPart.has_value()) {
+            StopPipeline();
+        }
+        PublishLog(SessionLogMessage::Severity::error, test == nullptr ? std::nullopt : std::optional(test->testId), std::format("the radios are stopped, they are too hot: {}", hotRadios));
+        if(stoppedPart.has_value()) {
+            PublishLog(SessionLogMessage::Severity::error, test->testId, std::format("part {} of test \"{}\" is stopped, the radios are not ready", stoppedPart.value(), test->testId));
+            scheduler.SetFailed(*test);
+        }
+    }
+
+    void Server::UpdateSchedule() {
         auto now = std::chrono::system_clock::now();
-        auto startAhead = Seconds(config.startAhead_s);
+        scheduler.FailMissed(now);
 
-        if(testRunning != nullptr) {
-            if(ctx.controller->GetState() != Sagax::Pipeline::Controller::RunState::running) {
-                FinishPipeline();
-            }
-        }
-
-        // the playback is started startAhead early so the pipeline queues fill up, the
-        // sink holds the first packet back until the exact time. the tick is added so
-        // that the start happens on the last tick before that point rather than after it
-        for(auto &t : tests) {
-            ScheduledTest &test = *t;
-            if(test.state != ScheduledTest::State::ready) {
-                continue;
-            }
-            if(now + scheduleTick < test.time - startAhead) {
-                continue;
-            }
-            if(now >= test.time) {
-                PublishError(std::format("test \"{}\" missed its starting time", test.testId));
-                test.state = ScheduledTest::State::failed;
-                continue;
-            }
-            if(testRunning != nullptr) {
-                PublishError(std::format("test \"{}\" cannot start, another pipeline is running", test.testId));
-                test.state = ScheduledTest::State::failed;
-                continue;
-            }
-            StartPipeline(test);
-        }
-
-        if(testRunning == nullptr) {
-            for(auto &t : tests) {
-                if(t->state == ScheduledTest::State::pending) {
-                    StartPipeline(*t);
-                    break;
+        if(ScheduledTest *test = scheduler.Active()) {
+            if(test->state == ScheduledTest::State::preparing) {
+                if(PreparationDone()) {
+                    FinishPreparation(*test);
                 }
             }
+            else {
+                UpdatePlayback(*test, now);
+            }
         }
 
-        std::erase_if(tests, [](const std::unique_ptr<ScheduledTest> &t) {
-            return t->state == ScheduledTest::State::done
-                || t->state == ScheduledTest::State::failed;
-        });
+        if(ScheduledTest *test = scheduler.DueForPlayback(now)) {
+            scheduler.SetStarting(*test);
+            Common::Logger::Info(lh, "playback started: {}", test->testId);
+            UpdatePlayback(*test, now);
+        }
+        if(ScheduledTest *test = scheduler.DueForPreparation(now)) {
+            StartPreparation(*test);
+        }
+        scheduler.EraseFinished();
     }
 
-    void HandleCommand(const MqttClient::Message &msg) {
+    // waits for the next tick. a scheduler time or a signal event before the tick is waited
+    // for accurately. the mqtt client, the event callbacks, the preparation and the signal
+    // handler notify cv
+    void Server::Wait() {
+        std::unique_lock lck(mtx);
+        if(!programRunning || radiosTurnedNotReady) {
+            return;
+        }
+        auto now = std::chrono::system_clock::now();
+        std::optional<std::chrono::system_clock::time_point> next = scheduler.NextTime(now);
+        if(!signalEvents.empty() && (!next.has_value() || signalEvents.begin()->first < next.value())) {
+            next = signalEvents.begin()->first;
+        }
+        if(next.has_value() && next.value() < now + scheduleTick) {
+            WaitUntil(cv, lck, next.value(), schedulePrecision);
+        }
+        else {
+            cv.wait_until(lck, now + scheduleTick);
+        }
+    }
+
+    void Server::Interpreted(const std::string &topic, const char *command) {
+        Common::Logger::Info(lh, "interpreted [{}] as {}", topic, command);
+    }
+
+    void Server::Ignored(const std::string &topic, const char *command) {
+        Common::Logger::Warn(lh, "interpreted [{}] as {}, which does nothing here yet", topic, command);
+    }
+
+    void Server::HandleCommand(const MqttClient::Message &msg) {
         std::string payload(msg.bytes.begin(), msg.bytes.end());
         CommandMessage cm;
         CommandError error = ReadCommand(payload, cm);
+        SessionLogMessage::Severity severity = SessionLogMessage::Severity::error;
+        std::optional<std::string> testId;
         if(!error.empty()) {
             error = std::format("received [{}]: bad payload: \"{}\": {}", msg.topic, payload, error);
         }
         else if(std::holds_alternative<CommandMessage::TestSetup>(cm.variant)) {
             auto &v = std::get<CommandMessage::TestSetup>(cm.variant);
-            Common::Logger::Info("received [{}] TestSetup: scenario={} time={} test_id={}", msg.topic, v.scenario, v.time, v.testId);
-            error = ScheduleTest(v);
+            Interpreted(msg.topic, "TEST_SETUP");
+            testId = v.testId;
+            error = scheduler.Schedule(v);
         }
         else if(std::holds_alternative<CommandMessage::TestCancel>(cm.variant)) {
             auto &v = std::get<CommandMessage::TestCancel>(cm.variant);
-            Common::Logger::Info("received [{}] TestCancel: test_id={}", msg.topic, v.testId);
+            Interpreted(msg.topic, "TEST_CANCEL");
+            severity = SessionLogMessage::Severity::warning;
+            testId = v.testId;
             error = CancelTest(v);
+        }
+        else if(std::holds_alternative<CommandMessage::IntStop>(cm.variant)) {
+            Interpreted(msg.topic, "INT_STOP");
+            severity = SessionLogMessage::Severity::warning;
+            error = StopTransmission();
+        }
+        else if(std::holds_alternative<CommandMessage::IntStart>(cm.variant)) {
+            Ignored(msg.topic, "INT_START");
+        }
+        else if(std::holds_alternative<CommandMessage::TestStart>(cm.variant)) {
+            auto &v = std::get<CommandMessage::TestStart>(cm.variant);
+            Interpreted(msg.topic, "TEST_START");
+            testId = v.testId;
+            error = scheduler.Authorize(v.testId, std::chrono::system_clock::now());
+            ScheduledTest *active = scheduler.Active();
+            if(error.empty() && active != nullptr && active->testId == v.testId && playingPart.has_value()) {
+                ctx.Authorize();
+            }
+        }
+        else if(std::holds_alternative<CommandMessage::TestUpdate>(cm.variant)) {
+            Ignored(msg.topic, "TEST_UPDATE");
+        }
+        else if(std::holds_alternative<CommandMessage::TestEnd>(cm.variant)) {
+            Ignored(msg.topic, "TEST_END");
         }
         else {
             error = std::format("received [{}]: unknown command", msg.topic);
         }
 
         if(!error.empty()) {
-            PublishError(error);
+            PublishLog(severity, testId, error);
         }
     }
 
-    void HandleCommands() {
+    void Server::HandleCommands() {
         MqttClient::Message msg;
         while(client.Pop(msg)) {
-            // a message that cannot be handled at all costs that one message. the loop
-            // and the pipeline behind it stay up
             try {
                 HandleCommand(msg);
             }
             catch(const std::exception &e) {
-                Common::Logger::Error("failed to handle the message on [{}]: {}", msg.topic, e.what());
+                Common::Logger::Error(lh, "failed to handle the message on [{}]: {}", msg.topic, e.what());
             }
         }
     }
 
-    bool Setup(Parameters params) {
+    bool Server::Setup(Parameters params) {
         std::ifstream file(params.configPath);
         if(!file.is_open()) {
-            Common::Logger::Error("failed to open config file: {}", params.configPath);
+            Common::Logger::Error(lh, "failed to open config file: {}", params.configPath);
             return false;
         }
         std::stringstream buf;
         buf << file.rdbuf();
-        try {
-            config = ParseServerConfig(buf.str());
-        }
-        catch(const std::exception &e) {
-            Common::Logger::Error("\nfailed to parse config:\n{}", e.what());
+        Json::JsonIssues issues;
+        if(!ParseServerConfig(buf.str(), config, issues)) {
+            Common::Logger::Error(lh, "\nfailed to parse config:\n{}", issues.Format());
             return false;
         }
 
-        Common::Logger::Info("using this configuration:\n{}", SerializeServerConfig(config));
+        Json::JsonIssues writeIssues;
+        if(std::optional<std::string> text = SerializeServerConfig(config, writeIssues); text.has_value()) {
+            Common::Logger::Info(lh, "using this configuration:\n{}", text.value());
+        }
+        else {
+            Common::Logger::Error(lh, "could not write the configuration back:\n{}", writeIssues.Format());
+        }
 
-        Common::Logger::Info("validating configuration..");
-        CommandError error = CheckValidity(SCG::ValidateConfig(config), "configuration");
+        Common::Logger::Info(lh, "validating configuration..");
+        CommandError error = CheckValidity(lh, SCG::ValidateConfig(config), "configuration");
         if(!error.empty()) {
             return false;
         }
-        Common::Logger::Info("validation successful");
+        Common::Logger::Info(lh, "validation successful");
+
+        scheduler.Configure(config, pipelineConfig);
+        scheduler.onStatus = [this](const std::string &testId, TestStatusMessage::TestStatus status, std::chrono::system_clock::time_point time) {
+            TestStatusMessage message;
+            message.timestamp = FormatIsoTime(time);
+            message.testId = testId;
+            message.testStatus = status;
+            Json::JsonIssues issues;
+            Publish(config.mqtt.testLogTopic, testStatusQos, SerializeTestStatusMessage(message, issues), issues);
+        };
+        scheduler.onError = [this](const std::string &testId, const std::string &text) {
+            PublishLog(SessionLogMessage::Severity::error, testId, text);
+        };
 
         try {
             Configure();
         }
         catch(const std::exception &e) {
-            Common::Logger::Error("\nfailed to initialize the radios:\n{}", e.what());
+            Common::Logger::Error(lh, "\nfailed to initialize the radios:\n{}", e.what());
             return false;
         }
 
         return true;
     }
 
-    void Run() {
-        MqttClient::LibraryInit();
-        Common::Defer disposeMqttLibrary([](){
-            MqttClient::LibraryCleanup();
-        });
+    void Server::Run() {
         Common::Defer disposeClient([this](){
             client.Stop();
         });
-        Common::Defer disposePipeline([this](){
-            StopPipeline();
+        Common::Defer disposeRadioMonitor([this](){
+            radioMonitor.Stop();
+        });
+        Common::Defer disposeRunning([this](){
+            StopActive();
         });
 
-        {
-            MqttClient::Configuration mqttConfig;
-            mqttConfig.host = config.mqtt.brokerHost;
-            mqttConfig.port = config.mqtt.brokerPort;
-            mqttConfig.subscribeTopics = { config.mqtt.commandTopic };
-            mqttConfig.keepAlive_s = 60;
-            mqttConfig.clientId = "RSG";
-            mqttConfig.reconnectDelays_ms = { 1000, 2000, 5000, 10000, 30000 };
-            mqttConfig.maxQueueSize = 200;
-            mqttConfig.onUpdate = [this]() {
-                this->cv.notify_all();
-            };
-            client.Configure(std::move(mqttConfig));
-            client.Start();
-        }
+        radioMonitor.onNotReady = [this]() {
+            {
+                std::unique_lock lck(mtx);
+                radiosTurnedNotReady = true;
+            }
+            cv.notify_all();
+        };
+        radioMonitor.Start(threadPool, config, pipelineConfig);
+
+        client.Start();
         if(!client.IsRunning()) {
-            Common::Logger::Error("could not start the mqtt client, stopping");
+            Common::Logger::Error(lh, "could not start the mqtt client, stopping");
             return;
         }
 
-        Common::Logger::Info("server running.. ctrl+c to stop");
+        scheduler.Restore();
+
+        Common::Logger::Info(lh, "server running.. ctrl+c to stop");
 
         statusPeriod = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>(config.statusUpdatePeriod_s)
         );
-        nextStatus = std::chrono::steady_clock::now();
+        nextSignalStatus = std::chrono::steady_clock::now();
         while(true) {
-            // mtx is held for the wait only, the steps below reach the module mutexes
-            // through the controller and must not hold it. the wait also returns early
-            // when the mqtt client, an event callback or the signal handler notifies
-            {
-                std::unique_lock lck(mtx);
-                cv.wait_for(lck, scheduleTick);
-                if(!programRunning) {
-                    break;
-                }
+            Wait();
+            if(StopRequested()) {
+                break;
             }
 
+            UpdateRadios();
             HandleCommands();
             UpdateSchedule();
-            PublishStatus();
+            ApplySignalEvents();
+            PublishSignalStatus();
         }
     }
 
-public:
-
-    static Program &GetInstance() {
-        return instance;
-    }
-
-    int Main(int argc, char **argv) {
+    int Server::Main(Parameters params) {
         Common::StdLogStream logStream(std::cerr, Common::Logger::Level::Trace, Common::StdLogStream::TagOptions{
             .colors = true,
             .file = false,
@@ -895,8 +704,6 @@ public:
             Common::Logger::RemoveStream(&logStream);
         });
 
-        // the same records without the colour escape sequences. the file is opened in the
-        // working directory and is replaced on every run
         std::ofstream logFile("scgserver.log", std::ios::trunc);
         Common::StdLogStream fileLogStream(logFile, Common::Logger::Level::Trace, Common::StdLogStream::TagOptions{
             .colors = false,
@@ -912,15 +719,13 @@ public:
             }
         });
         if(!logFile.is_open()) {
-            Common::Logger::Warn("could not open scgserver.log, logging to the console only");
+            Common::Logger::Warn(lh, "could not open scgserver.log, logging to the console only");
         }
 
-        // constructed after the streams it logs to, so the destructor takes it down
-        // before them, and before the mqtt client or a pipeline starts a thread, on linux
-        // a thread inherits the signal mask and the blocking has to be in place by then.
-        // the callback runs on an ordinary thread, so it can take mtx and notify cv
+        // has to exist before any thread starts, on linux a thread inherits the signal mask
+        // the callback runs on an ordinary thread
         SCG::SignalHandler signalHandler({ SIGINT, SIGTERM }, [this](int sig){
-            Common::Logger::Info("signal {} received, stopping", sig);
+            Common::Logger::Info(lh, "signal {} received, stopping", sig);
             {
                 std::unique_lock lck(mtx);
                 programRunning = false;
@@ -928,18 +733,19 @@ public:
             cv.notify_all();
         });
 
-        // the radios are opened by the setup and handed to the pipelines, so they are
-        // released after Run has left, whether it returned or threw
+        // disposed after Run has stopped the pipeline and the preparation
+        threadPool.Init(4);
+        Common::Defer disposeThreadPool([this](){
+            threadPool.Dispose();
+        });
+
         Common::Defer releaseRadios([this](){
             ReleaseRadios();
         });
 
-        Parameters params{};
-        parser.Parse(argc, argv);
-        params = parser.params;
         if(!params.success) {
-            Common::Logger::Error("\nfailed to parse parameters:\n{}", params.error.c_str());
-            Common::Logger::Info("\n{}", parser.Help().c_str());
+            Common::Logger::Error(lh, "\nfailed to parse parameters:\n{}", params.error.c_str());
+            Common::Logger::Info(lh, "\n{}", params.help.c_str());
             return 1;
         }
         if(params.helpRequested) {
@@ -951,18 +757,24 @@ public:
             setupSuccess = Setup(params);
         }
         catch(const std::exception &e) {
-            Common::Logger::Error("\nerror during setup:\n{}", e.what());
+            Common::Logger::Error(lh, "\nerror during setup:\n{}", e.what());
         }
 
         if(!setupSuccess) {
-            Common::Logger::Info("unsuccessful setup, stopping");
+            Common::Logger::Info(lh, "unsuccessful setup, stopping");
             return 1;
         }
 
-        // a signal that arrived while the radios were opened is acted on here, the run
-        // loop is never entered
+        try {
+            ConfigureMqtt();
+        }
+        catch(const std::exception &e) {
+            Common::Logger::Error(lh, "\nfailed to configure the mqtt client:\n{}", e.what());
+            return 1;
+        }
+
         if(StopRequested()) {
-            Common::Logger::Info("stopped before the server started");
+            Common::Logger::Info(lh, "stopped before the server started");
             return 0;
         }
 
@@ -970,15 +782,10 @@ public:
             Run();
         }
         catch(const std::exception &e) {
-            Common::Logger::Error("\nerror during run:\n{}", e.what());
+            Common::Logger::Error(lh, "\nerror during run:\n{}", e.what());
             return 1;
         }
         return 0;
     }
 
-};
-Program Program::instance;
-
-int main(int argc, char **argv) {
-    return Program::GetInstance().Main(argc, argv);
 }

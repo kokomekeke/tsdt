@@ -42,11 +42,8 @@ elif compiler.get_id() == 'clang'
 
 elif compiler.get_id() == 'msvc'
     message('Compiler: MSVC')
-    # asio picks the windows api it calls by this version and prints a message when it
-    # is not set. 0x0601 is the one it assumes on its own, so naming it changes nothing
-    # but the message
+    # asio prints a message when _WIN32_WINNT is not set, 0x0601 is the one it assumes
     cpp_args = [
-        '/D_SILENCE_CXX20_OLD_SHARED_PTR_ATOMIC_SUPPORT_DEPRECATION_WARNING',
         '/DNOMINMAX',
         '/D_WIN32_WINNT=0x0601',
     ]
@@ -56,7 +53,6 @@ endif
 
 buildScg = get_option('build_scg')
 buildScgServer = get_option('build_scgserver')
-buildMqttExamples = get_option('build_mqtt_examples')
 buildScgLint = get_option('build_scg_lint')
 
 
@@ -64,20 +60,30 @@ ssgSub = subproject('SSG', default_options: ['build_tests=false'])
 commonLibDep = ssgSub.get_variable('commonLibDep')
 jsonLibDep = ssgSub.get_variable('jsonLibDep')
 coreLibDep = ssgSub.get_variable('coreLibDep')
+pipeline3LibDep = ssgSub.get_variable('pipeline3LibDep')
 ssgLibDep = ssgSub.get_variable('ssgLibDep')
 ssg_defines = ssgSub.get_variable('ssg_defines')
 
-# UHDDlls holds the uhd and the libusb dlls as [ source, name ] pairs, it is not
-# defined at all when the ssg subproject is built without usrp. the copies land in
-# this build directory next to the executables, which the loader searches before
-# it walks PATH
+scg_defines = []
+
+# the gnss engine. without it a spoofer that is not mocked is refused by ValidateRid
+if get_option('have_ssp')
+    sspSub = subproject('SSP')
+    sspDeps = [ sspSub.get_variable('sspDep') ]
+    scg_defines += ['-DHAVE_SSP']
+else
+    sspDeps = []
+    message('building without the ssp gnss engine')
+endif
+
+# UHDDlls holds the uhd and libusb dlls as [ source, name ] pairs, only defined when ssg
+# is built with usrp. the copies land next to the executables
 foreach t : ssgSub.get_variable('UHDDlls', [])
     fs.copyfile(t[0], t[1])
 endforeach
 
-# beast is header only, so this carries an include directory and the sockets
-# the asio layer under it calls into. the boost subproject sits inside ssg,
-# meson resolves it by name once the ssg subproject above has been configured
+# beast is header only, this carries the include directory and the socket libraries
+# the boost subproject sits inside ssg and resolves by name once ssg is configured
 if isWindows
     beastDeps = [
         subproject('Boost').get_variable('BoostHeaderDep'),
@@ -95,33 +101,39 @@ scgLib = static_library(
         'src/SCG/Json/Scenario.cpp',
         'src/SCG/Json/Rid.cpp',
         'src/SCG/Json/ServerConfig.cpp',
-        'src/SCG/Modules/Merger.cpp',
-        'src/SCG/Modules/Sink.cpp',
-        'src/SCG/Modules/Source.cpp',
-        'src/SCG/Modules/Tuner.cpp',
+        'src/SCG/Json/Tsd.cpp',
         # 'src/SCG/Output/OutputDevice.cpp',
         'src/SCG/Output/FileOutputDevice.cpp',
         'src/SCG/Output/MockOutputDevice.cpp',
         'src/SCG/Output/UsrpB200Device.cpp',
         'src/SCG/Output/SidekiqDevice.cpp',
+        'src/SCG/Output/OutputTransform.cpp',
+        'src/SCG/Scenario/BuildPipeline.cpp',
         'src/SCG/Scenario/OutputVariant.cpp',
+        'src/SCG/Scenario/ScenarioPipeline.cpp',
         'src/SCG/Scenario/Validate.cpp',
-        'src/SCG/ScenarioTransform/BuildPipeline.cpp',
-        'src/SCG/ScenarioTransform/Transform.cpp',
+        'src/SCG/Signal/Gnss.cpp',
         'src/SCG/Signal/SignalGenerator.cpp',
-        'src/SCG/Sisi/RidTransform.cpp',
+        'src/SCG/Signal/SignalTransform.cpp',
+        'src/SCG/Sisi/GnssRecording.cpp',
+        'src/SCG/Sisi/TsdTransform.cpp',
         'src/SCG/Utility/Fetch.cpp',
         'src/SCG/Utility/SignalHandler.cpp',
+        'src/SCG/Utility/TimeFormat.cpp',
+        'src/SCG/Utility/Uuid.cpp',
+        'src/SCG/Utility/WaitUntil.cpp',
     ],
     include_directories: [ 'src/' ],
     dependencies: [
         commonLibDep,
         jsonLibDep,
         coreLibDep,
+        pipeline3LibDep,
         ssgLibDep,
+        sspDeps,
         beastDeps
     ],
-    cpp_args: cpp_args + ssg_defines,
+    cpp_args: cpp_args + ssg_defines + scg_defines,
     link_args: link_args,
 )
 scgLibDep = declare_dependency(
@@ -135,17 +147,19 @@ if buildScg
     executable(
         'scg',
         sources: [
-            'src/SCG/CLI/main.cpp'
+            'src/SCG/Cli/main_scg.cpp',
+            'src/SCG/Cli/Program.cpp',
         ],
         include_directories: [ 'src/' ],
         dependencies: [
             commonLibDep,
             jsonLibDep,
             coreLibDep,
+            pipeline3LibDep,
             ssgLibDep,
             scgLibDep
         ],
-        cpp_args: cpp_args + ssg_defines,
+        cpp_args: cpp_args + ssg_defines + scg_defines,
         link_args: link_args,
     )
 endif
@@ -154,22 +168,24 @@ if buildScgLint
     executable(
         'scglint',
         sources: [
-            'src/SCG/Lint/main.cpp'
+            'src/SCG/Lint/main_scglint.cpp',
+            'src/SCG/Lint/Program.cpp',
         ],
         include_directories: [ 'src/' ],
         dependencies: [
             commonLibDep,
             jsonLibDep,
             coreLibDep,
+            pipeline3LibDep,
             ssgLibDep,
             scgLibDep
         ],
-        cpp_args: cpp_args + ssg_defines,
+        cpp_args: cpp_args + ssg_defines + scg_defines,
         link_args: link_args,
     )
 endif
 
-if buildScgServer or buildMqttExamples
+if buildScgServer
     if isWindows
         mosquittoDep = dependency('mosquitto')
     else
@@ -186,55 +202,45 @@ if buildScgServer or buildMqttExamples
     executable(
         'scgserver',
         sources: [
+            'src/SCG/Sisi/main_scgserver.cpp',
             'src/SCG/Sisi/MqttClient.cpp',
+            'src/SCG/Sisi/RadioMonitor.cpp',
             'src/SCG/Sisi/Server.cpp',
+            'src/SCG/Sisi/TestScheduler.cpp',
+            'src/SCG/Sisi/TestStorage.cpp',
         ],
         include_directories: [ 'src/' ],
         dependencies: [
             commonLibDep,
             jsonLibDep,
             coreLibDep,
+            pipeline3LibDep,
             ssgLibDep,
             scgLibDep,
             mosquittoDep
         ],
-        cpp_args: cpp_args + ssg_defines,
+        cpp_args: cpp_args + ssg_defines + scg_defines,
         link_args: link_args,
     )
     executable(
         'scgcommander',
         sources: [
-            'src/SCG/Sisi/MqttClient.cpp',
+            'src/SCG/Sisi/main_scgcommander.cpp',
             'src/SCG/Sisi/Commander.cpp',
+            'src/SCG/Sisi/MqttClient.cpp',
         ],
         include_directories: [ 'src/' ],
         dependencies: [
             commonLibDep,
             jsonLibDep,
             coreLibDep,
+            pipeline3LibDep,
             ssgLibDep,
             scgLibDep,
             mosquittoDep
         ],
-        cpp_args: cpp_args + ssg_defines,
+        cpp_args: cpp_args + ssg_defines + scg_defines,
         link_args: link_args,
-    )
-endif
-
-if buildMqttExamples
-    executable(
-        'mqtt_publisher',
-        sources: [
-            'src/SCG/MqttExamples/publisher.cpp'
-        ],
-        dependencies: [mosquittoDep]
-    )
-    executable(
-        'mqtt_subscriber',
-        sources: [
-            'src/SCG/MqttExamples/subscriber.cpp'
-        ],
-        dependencies: [mosquittoDep]
     )
 endif
 

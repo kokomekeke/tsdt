@@ -12,7 +12,7 @@ should say so, or something broke.
 
 | file | what it is |
 |---|---|
-| `config.json` | valid. two radios, `r0` and `r1`, two handlers each, radios mocked. every other file here is written against it |
+| `config.json` | valid. two radios, `r0` and `r1`, two handlers each, radios and gnss mocked. every other file here is written against it |
 | `config-invalid.json` | parses, breaks two rules: the broker host is empty and the fetch timeout is zero |
 | `config-missing-key.json` | does not parse, `broker_port` is missing |
 | `config-two-radios.json` | valid. `r0` drives one channel and `r1` two, so a lookup landing on the wrong radio reads a channel count that does not fit |
@@ -33,6 +33,13 @@ All of them are written against `config.json`.
 | `rid-channel-out-of-range.json` | parses, an interference source sits on channel 7 of a two channel radio |
 | `rid-second-radio-only.json` | valid. gives settings to `r1` alone, which used to make the channel check read past the end of `radio_settings` |
 | `rid-source-without-settings.json` | parses, a source names `r1`, which the config has and this rid never configured |
+| `rid-gain-updates.json` | valid. ramps the gain of both channels of `r0`, one of them starting after the rid does |
+| `rid-gain-update-without-settings.json` | parses, a gain update names `r1`, which this rid never configured |
+| `rid-gain-update-channel-out-of-range.json` | parses, a gain update sits on channel 7 of a two channel radio |
+| `rid-gain-update-same-channel-twice.json` | parses, two gain updates name channel 0 of `r0` |
+| `rid-gain-update-zero-step.json` | parses, `step_interval_s` of a gain update is zero |
+| `rid-gain-update-past-end.json` | parses, a gain update value is set at 0.75 s of a 0.5 s rid |
+| `rid-gain-update-time-does-not-advance.json` | parses, two values of a gain update are set at the same time |
 | `rid-missing-channels.json` | does not parse, the `channels` key is gone |
 | `not-json.json` | does not parse, it is a line of prose |
 

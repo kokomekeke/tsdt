@@ -1,8 +1,10 @@
 #include <atomic>
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -43,6 +45,28 @@ namespace Sagax::SCG {
             }
 
         };
+
+        // a longer payload is logged as [hidden], the size is always logged
+        constexpr std::size_t logPayloadLimit = 256;
+
+        std::string DescribePayload(const std::vector<std::uint8_t> &bytes) {
+            if(bytes.size() > logPayloadLimit) {
+                return "[hidden]";
+            }
+            return std::string(bytes.begin(), bytes.end());
+        }
+
+        void LogMessage(const char *direction, const MqttClient::Message &message) {
+            Common::Logger::Trace(
+                "mqtt {} [{}] qos {} retain {} ({} bytes): {}",
+                direction,
+                message.topic,
+                std::int32_t(message.qos),
+                std::int32_t(message.retain),
+                message.bytes.size(),
+                DescribePayload(message.bytes)
+            );
+        }
     }
 
     void MqttClient::LibraryInit() {
@@ -71,6 +95,10 @@ namespace Sagax::SCG {
         mosquitto *mosq = nullptr;
         std::thread loopThread;
         std::atomic<bool> running{false};
+        // the wait between two connection attempts ends early when running is cleared under
+        // mtxRun
+        std::mutex mtxRun;
+        std::condition_variable cvRun;
 
         Impl() {
         }
@@ -100,6 +128,10 @@ namespace Sagax::SCG {
                 std::memcpy(message.bytes.data(), msg->payload, payloadLen);
             }
 
+            if(config.logMessages) {
+                LogMessage("in", message);
+            }
+
             {
                 std::unique_lock lck(mtxIn);
                 while(messagesIn.Count() >= config.maxQueueSize) {
@@ -125,9 +157,10 @@ namespace Sagax::SCG {
             }
 
             for(const auto &topic : config.subscribeTopics) {
-                const int subscribeResult = mosquitto_subscribe(mosq, nullptr, topic.c_str(), 0);
+                const int subscribeResult = mosquitto_subscribe(mosq, nullptr, topic.c_str(), config.subscribeQos);
                 if(subscribeResult != MOSQ_ERR_SUCCESS) {
                     Common::Logger::Error("failed to subscribe to {}: {}", topic, mosquitto_strerror(subscribeResult));
+                    mosquitto_disconnect(mosq);
                     return false;
                 }
                 else {
@@ -164,6 +197,10 @@ namespace Sagax::SCG {
                     continue;
                 }
 
+                if(config.logMessages) {
+                    LogMessage("out", message);
+                }
+
                 if(config.onUpdate) {
                     config.onUpdate();
                 }
@@ -194,7 +231,12 @@ namespace Sagax::SCG {
                 if(!Connect()) {
                     std::int32_t delay = config.reconnectDelays_ms[std::min(attempt, config.reconnectDelays_ms.size() - 1)];
                     Common::Logger::Warn("mqtt connect failed, retrying in {} ms", delay);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<std::int64_t>(delay)));
+                    {
+                        std::unique_lock lck(mtxRun);
+                        cvRun.wait_for(lck, std::chrono::milliseconds(delay), [this]() {
+                            return !running.load();
+                        });
+                    }
                     ++attempt;
                     continue;
                 }
@@ -236,6 +278,7 @@ namespace Sagax::SCG {
             for(const auto &topic : config_.subscribeTopics) {
                 Common::Assert(!topic.empty(), "MqttClient config subscribeTopics contains an empty topic");
             }
+            Common::Assert(config_.subscribeQos <= 2, "MqttClient config subscribeQos must be 0, 1 or 2");
             Common::Assert(!config_.reconnectDelays_ms.empty(), "MqttClient config reconnectDelays_ms must not be empty");
             for(const auto delay : config_.reconnectDelays_ms) {
                 Common::Assert(delay >= 0, "MqttClient config reconnectDelays_ms must be >= 0");
@@ -262,8 +305,8 @@ namespace Sagax::SCG {
             mosquitto_message_callback_set(mosq, &Impl::OnMessage_dispatch);
 
             running.store(true);
-            // the loop is the whole body of the thread, an exception leaving it would end
-            // the process. the client stops instead and IsRunning() reports it
+            // an exception leaving the thread would end the process, the client stops instead and
+            // IsRunning reports it
             loopThread = std::thread([this]() {
                 try {
                     RunLoop();
@@ -275,8 +318,7 @@ namespace Sagax::SCG {
             });
         }
 
-        // a client that never started and one whose loop stopped on its own both end up
-        // here, so this does not require the client to be running
+        // also called for a client that never started or whose loop stopped on its own
         void Stop() {
             Cleanup();
         }
@@ -286,7 +328,11 @@ namespace Sagax::SCG {
         }
 
         void Cleanup() {
-            running.store(false);
+            {
+                std::unique_lock lck(mtxRun);
+                running.store(false);
+            }
+            cvRun.notify_all();
             if(loopThread.joinable()) {
                 loopThread.join();
             }
