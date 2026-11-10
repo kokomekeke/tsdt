@@ -1,6 +1,6 @@
 """scglint against files written for this and nothing else.
 
-Every file under tests/data is here to make the linter say one particular thing, and the
+Every file under tests/local/data is here to make the linter say one particular thing, and the
 name says which. The files that ship with the repository are checked in test_assets.py,
 which is a different question: that one asks whether the data is good, this one asks
 whether the program can tell.
@@ -14,7 +14,7 @@ from helpers.binaries import ROOT
 from helpers.rid import make_gnss_rid, make_permuted_rid, make_rid
 from helpers.tsd import write_tsd
 
-DATA = ROOT / "tests" / "data"
+DATA = ROOT / "tests" / "local" / "data"
 CONFIG = DATA / "config.json"
 # two radios of different channel counts, for the permutation test below
 CONFIG_TWO_RADIOS = DATA / "config-two-radios.json"

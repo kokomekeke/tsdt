@@ -1,7 +1,7 @@
 # ASSETS
 
 The files the programs are given. Nothing here is written by a test and nothing here is
-only for a test; the files that exist for the test suite are under `tests/data`.
+only for a test; the files that exist for the test suite are under `tests/local/data`.
 
 | directory | what is in it | what reads it |
 |---|---|---|

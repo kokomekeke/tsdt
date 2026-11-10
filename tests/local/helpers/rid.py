@@ -3,7 +3,7 @@
 The files under assets/rid are ten seconds long at 1.92 megasamples a second, and a
 recording of one is three hundred megabytes. The tests write their own instead, short
 and narrow, which is what keeps the recordings small. The shape follows
-assets/rid/test-rid-sisi-stage-1.json and matches the radios in tests/data/config.json,
+assets/rid/test-rid-sisi-stage-1.json and matches the radios in tests/local/data/config.json,
 one card with two channels.
 
 bandwidth_hz becomes the sample rate, so it decides the size of the recording. The

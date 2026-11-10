@@ -12,7 +12,7 @@ import time
 
 from .binaries import ROOT
 
-TEMPLATE = ROOT / "tests" / "data" / "config.json"
+TEMPLATE = ROOT / "tests" / "local" / "data" / "config.json"
 
 _counter = itertools.count()
 

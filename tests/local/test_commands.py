@@ -177,7 +177,7 @@ def test_a_setup_whose_step_is_shorter_than_its_rid_is_reported_as_failed(scgser
 ])
 def test_a_setup_whose_rid_is_invalid_is_reported_as_failed(scgserver, repo, tmp_path, name):
     """the step is longer than any of the rids, so only the rid itself is wrong"""
-    rid = repo / "tests" / "data" / name
+    rid = repo / "tests" / "local" / "data" / name
     tsd = write_tsd(tmp_path / "tsd.json", [(5.0, rid.as_uri())])
     mark = scgserver.setup(tsd.as_uri(), test_id="badrid")
     scgserver.expect_error(mark)

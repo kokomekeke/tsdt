@@ -23,6 +23,6 @@ They are both here because they share the underlying engine.
 | [docs/readme/mqtt-protocol.md](docs/readme/mqtt-protocol.md) | the commands read and the messages published |
 | [assets/README.md](assets/README.md) | the json files the programs ship with |
 | [tools/README.md](tools/README.md) | the conformance harness, the broker container, the client mocker |
-| [tests/README.md](tests/README.md) | the end to end test suite |
+| [tests/local/README.md](tests/local/README.md) | the end to end test suite |
 | [docs/public/overview.md](docs/public/overview.md) | what the pipeline is and how a scenario describes one |
 | [docs/public/cdr.md](docs/public/cdr.md) | the interference generators the pipeline can build |

@@ -5,7 +5,7 @@ import pytest
 
 from helpers.binaries import ROOT
 
-DATA = ROOT / "tests" / "data"
+DATA = ROOT / "tests" / "local" / "data"
 
 
 # scgserver opens scgserver.log in the working directory, so everything here runs in the

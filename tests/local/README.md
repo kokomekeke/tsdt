@@ -7,8 +7,8 @@ Nothing outside pytest is needed. The broker and the http servers the tests need
 inside the test process, so there is no mosquitto to install and no container to start.
 
 ~~~bash
-pip install -r tests/requirements.txt
-python -m pytest tests --build-dir=build-msvc
+pip install -r tests/local/requirements.txt
+python -m pytest tests/local --build-dir=build-msvc
 ~~~
 
 On linux the same line with the directory that build sits in.

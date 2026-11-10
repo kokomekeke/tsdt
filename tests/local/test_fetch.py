@@ -16,7 +16,7 @@ from helpers.binaries import ROOT
 from helpers.httpmock import free_port
 from helpers.tsd import write_tsd
 
-CONFIG = ROOT / "tests" / "data" / "config.json"
+CONFIG = ROOT / "tests" / "local" / "data" / "config.json"
 
 # name, options for the http mock, the name asked for, the text the answer must carry.
 # a text of None means the read worked and the tsd came through
