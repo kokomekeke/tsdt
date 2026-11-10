@@ -1,0 +1,16 @@
+{
+    "name": "wf02 types and parameters",
+    "description": "the jammer types, then their parameters",
+    "steps": [
+        {
+            "summary": "types",
+            "duration_seconds": 16.0,
+            "interference": "rid-types.json"
+        },
+        {
+            "summary": "parameters",
+            "duration_seconds": 17.0,
+            "interference": "rid-parameters.json"
+        }
+    ]
+}

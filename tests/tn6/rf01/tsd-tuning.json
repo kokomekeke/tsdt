@@ -1,0 +1,11 @@
+{
+    "name": "rf01 tuning",
+    "description": "cw stepped by 1 kHz",
+    "steps": [
+        {
+            "summary": "tuning",
+            "duration_seconds": 10.0,
+            "interference": "rid-tuning.json"
+        }
+    ]
+}

@@ -1,0 +1,18 @@
+{
+    "runs": [
+        {
+            "name": "dynamics",
+            "tsd": "tsd-dynamics.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1575420000.0,
+                "downsample": 1,
+                "bandwidth_hz": 27000000.0,
+                "fft_size": 1024,
+                "averages": 4,
+                "row_period_s": 0.005,
+                "ref_level_dbm": -10.0
+            }
+        }
+    ]
+}

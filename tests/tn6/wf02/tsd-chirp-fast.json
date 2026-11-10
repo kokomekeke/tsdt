@@ -1,0 +1,11 @@
+{
+    "name": "wf02 fast chirp",
+    "description": "20 MHz/ms",
+    "steps": [
+        {
+            "summary": "chirp",
+            "duration_seconds": 2.5,
+            "interference": "rid-chirp-fast.json"
+        }
+    ]
+}

@@ -1,0 +1,51 @@
+{
+    "name": "rf01 coverage",
+    "description": "one cw per gnss carrier, the radio retuned between the steps",
+    "steps": [
+        {
+            "summary": "gps-l5-gal-e5a",
+            "duration_seconds": 10.0,
+            "interference": "rid-gps-l5-gal-e5a.json"
+        },
+        {
+            "summary": "bds-b2",
+            "duration_seconds": 10.0,
+            "interference": "rid-bds-b2.json"
+        },
+        {
+            "summary": "gps-l2",
+            "duration_seconds": 10.0,
+            "interference": "rid-gps-l2.json"
+        },
+        {
+            "summary": "glo-g2",
+            "duration_seconds": 10.0,
+            "interference": "rid-glo-g2.json"
+        },
+        {
+            "summary": "bds-b3",
+            "duration_seconds": 10.0,
+            "interference": "rid-bds-b3.json"
+        },
+        {
+            "summary": "gal-e6",
+            "duration_seconds": 10.0,
+            "interference": "rid-gal-e6.json"
+        },
+        {
+            "summary": "bds-b1i",
+            "duration_seconds": 10.0,
+            "interference": "rid-bds-b1i.json"
+        },
+        {
+            "summary": "gps-l1-gal-e1",
+            "duration_seconds": 10.0,
+            "interference": "rid-gps-l1-gal-e1.json"
+        },
+        {
+            "summary": "glo-g1",
+            "duration_seconds": 10.0,
+            "interference": "rid-glo-g1.json"
+        }
+    ]
+}

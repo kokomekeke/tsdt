@@ -155,13 +155,13 @@ class _Server(socketserver.ThreadingTCPServer):
 
 
 class Broker:
-    """Listens on a port the operating system picks and keeps every message it sees."""
+    """Keeps every message it sees. Port 0 lets the operating system pick the port."""
 
-    def __init__(self, host="127.0.0.1"):
+    def __init__(self, host="127.0.0.1", port=0):
         self.lock = threading.Lock()
         self.clients = []
         self.messages = []
-        self.server = _Server((host, 0), _Handler)
+        self.server = _Server((host, port), _Handler)
         self.server.broker = self
         self.host, self.port = self.server.server_address[:2]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

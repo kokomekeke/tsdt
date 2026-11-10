@@ -1,0 +1,11 @@
+{
+    "name": "wf03 l1",
+    "description": "noise psd steps",
+    "steps": [
+        {
+            "summary": "l1",
+            "duration_seconds": 21.0,
+            "interference": "rid-l1.json"
+        }
+    ]
+}

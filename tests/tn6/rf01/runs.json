@@ -1,0 +1,44 @@
+{
+    "runs": [
+        {
+            "name": "coverage",
+            "tsd": "tsd-coverage.json",
+            "analyzer": {
+                "mode": "sweep",
+                "center_hz": 1380000000.0,
+                "span_hz": 460000000.0,
+                "rbw_hz": 100000.0,
+                "sweep_time_s": 0.01,
+                "ref_level_dbm": -10.0
+            }
+        },
+        {
+            "name": "tuning",
+            "tsd": "tsd-tuning.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1575422000.0,
+                "downsample": 1024,
+                "bandwidth_hz": 20000.0,
+                "fft_size": 4096,
+                "averages": 2,
+                "row_period_s": 0.25,
+                "ref_level_dbm": -10.0
+            }
+        },
+        {
+            "name": "bandwidth",
+            "tsd": "tsd-bandwidth.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1575420000.0,
+                "downsample": 1,
+                "bandwidth_hz": 27000000.0,
+                "fft_size": 16384,
+                "averages": 4,
+                "row_period_s": 0.1,
+                "ref_level_dbm": -10.0
+            }
+        }
+    ]
+}
