@@ -374,6 +374,15 @@ namespace Sagax::SCG {
                     res.errors.push_back(std::format("interferenceSources[{}]: chirp sweepTime_s must be positive", i));
                 }
             }
+            else if(std::holds_alternative<Rid::InterferenceSource::Pulse>(source.variant)) {
+                const auto &v = std::get<Rid::InterferenceSource::Pulse>(source.variant);
+                if(v.rate_hz <= 0.0) {
+                    res.errors.push_back(std::format("interferenceSources[{}]: pulse rate_hz must be positive", i));
+                }
+                if(v.dutyCycle <= 0.0 || v.dutyCycle > 1.0) {
+                    res.errors.push_back(std::format("interferenceSources[{}]: pulse duty_cycle must be in (0, 1]", i));
+                }
+            }
             else if(std::holds_alternative<Rid::InterferenceSource::Spoofing>(source.variant)) {
                 const auto &v = std::get<Rid::InterferenceSource::Spoofing>(source.variant);
 
@@ -745,6 +754,12 @@ namespace Sagax::SCG {
                         chirp.rate = 1.0 / chirpSource->sweepTime_s;
                         chirp.span = chirpSource->sweepSpan_hz;
                         signalV.variant = chirp;
+                    }
+                    else if(auto *pulseSource = std::get_if<Rid::InterferenceSource::Pulse>(&source.variant)) {
+                        SignalVariant::Pulse pulse;
+                        pulse.rate = pulseSource->rate_hz;
+                        pulse.duty = pulseSource->dutyCycle;
+                        signalV.variant = pulse;
                     }
                     else if(std::holds_alternative<Rid::InterferenceSource::Spoofing>(source.variant)) {
                         SignalVariant::GnssSpoofing spoofing = GetSpoofing(cfg, source, part.time + Seconds(start_s));

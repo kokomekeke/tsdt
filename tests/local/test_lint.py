@@ -50,6 +50,11 @@ def test_a_rid_with_gain_updates_is_accepted(build):
     assert code == EXIT_OK, output
 
 
+def test_a_rid_with_a_pulse_jammer_is_accepted(build):
+    code, output = lint(build, ["rid", CONFIG, (DATA / "rid-pulse.json").as_uri()])
+    assert code == EXIT_OK, output
+
+
 # name of the file, the text the report has to carry
 BAD_CONFIGS = [
     ("config-invalid.json", "mqtt.broker_host must not be empty"),
@@ -71,6 +76,8 @@ BAD_RIDS = [
     ("rid-gain-update-zero-step.json", "gainUpdates[0]: step_interval_s must be positive"),
     ("rid-gain-update-past-end.json", "gainUpdates[0]: values[1]: t 0.75 is outside of [0, globalSettings.duration_s 0.5]"),
     ("rid-gain-update-time-does-not-advance.json", "gainUpdates[0]: values[2]: time does not advance"),
+    ("rid-pulse-zero-rate.json", "interferenceSources[0]: pulse rate_hz must be positive"),
+    ("rid-pulse-duty-out-of-range.json", "interferenceSources[0]: pulse duty_cycle must be in (0, 1]"),
 ]
 
 UNREADABLE = [

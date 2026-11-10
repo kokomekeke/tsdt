@@ -40,6 +40,9 @@ All of them are written against `config.json`.
 | `rid-gain-update-zero-step.json` | parses, `step_interval_s` of a gain update is zero |
 | `rid-gain-update-past-end.json` | parses, a gain update value is set at 0.75 s of a 0.5 s rid |
 | `rid-gain-update-time-does-not-advance.json` | parses, two values of a gain update are set at the same time |
+| `rid-pulse.json` | valid. one pulse jammer |
+| `rid-pulse-zero-rate.json` | parses, `rate_hz` of a pulse jammer is zero |
+| `rid-pulse-duty-out-of-range.json` | parses, `duty_cycle` of a pulse jammer is 1.5 |
 | `rid-missing-channels.json` | does not parse, the `channels` key is gone |
 | `not-json.json` | does not parse, it is a line of prose |
 

@@ -53,6 +53,10 @@ namespace Sagax::SCG {
                 double sweepSpan_hz;
                 double sweepTime_s;
             };
+            struct Pulse {
+                double rate_hz;
+                double dutyCycle;
+            };
             struct Spoofing {
                 enum struct Constellation { gps, glonass, galileo, beidou };
                 struct TrajectoryItem {
@@ -70,6 +74,7 @@ namespace Sagax::SCG {
                 Cw,
                 Noise,
                 Chirp,
+                Pulse,
                 Spoofing
             >;
 

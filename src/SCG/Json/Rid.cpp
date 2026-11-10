@@ -72,6 +72,12 @@ namespace Sagax::SCG {
                         AddParam(&Rid::InterferenceSource::Chirp::sweepTime_s, JsonPrimitiveParser<double>{}, "sweep_time_s");
                     }
                 };
+                struct PulseParser : public JsonObjectParser<Rid::InterferenceSource::Pulse> {
+                    PulseParser() {
+                        AddParam(&Rid::InterferenceSource::Pulse::rate_hz, JsonPrimitiveParser<double>{}, "rate_hz");
+                        AddParam(&Rid::InterferenceSource::Pulse::dutyCycle, JsonPrimitiveParser<double>{}, "duty_cycle");
+                    }
+                };
                 struct SpoofingParser : public JsonObjectParser<Rid::InterferenceSource::Spoofing> {
                     struct ConstellationParser : public JsonEnumParser<Rid::InterferenceSource::Spoofing::Constellation> {
                         ConstellationParser() {
@@ -110,6 +116,7 @@ namespace Sagax::SCG {
                     AddAlt<Rid::InterferenceSource::Cw>("cw_jammer", "parameters", CwParser{});
                     AddAlt<Rid::InterferenceSource::Noise>("noise_jammer", "parameters", NoiseParser{});
                     AddAlt<Rid::InterferenceSource::Chirp>("chirp_jammer", "parameters", ChirpParser{});
+                    AddAlt<Rid::InterferenceSource::Pulse>("pulse_jammer", "parameters", PulseParser{});
                     AddAlt<Rid::InterferenceSource::Spoofing>("gnss_spoofer", "parameters", SpoofingParser{});
                 }
             };
