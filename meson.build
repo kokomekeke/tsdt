@@ -23,11 +23,14 @@ if compiler.get_id() == 'gcc'
     # cpp_args = ['-static-libgcc', '-static-libstdc++']
     # link_args = ['-static-libgcc', '-static-libstdc++']
 
-    # non-oneapi resampler implementation is slow without these
-    add_project_arguments(
-        ['-O3', '-march=native', '-ffast-math'],
-        language: 'cpp'
-    )
+    # non-oneapi resampler implementation is slow without these. a debug build stays
+    # unoptimized
+    if get_option('buildtype') != 'debug'
+        add_project_arguments(
+            ['-O3', '-march=native', '-ffast-math'],
+            language: 'cpp'
+        )
+    endif
 
 elif compiler.get_id() == 'clang'
     message('Compiler: LLVM/clang')
@@ -188,6 +191,23 @@ endif
 if buildScgServer
     if isWindows
         mosquittoDep = dependency('mosquitto')
+
+        # the dlls mosquitto loads come from vcpkg and are copied next to the executables.
+        # cmake_prefix_path names the vcpkg_installed/x64-windows directory. a debug build
+        # links the debug libraries, their dlls are in debug/bin and carry their own names
+        vcpkgRoots = get_option('cmake_prefix_path')
+        assert(vcpkgRoots.length() == 1, 'cmake_prefix_path has to name the vcpkg_installed/x64-windows directory alone')
+        isDebugBuild = get_option('buildtype') == 'debug'
+        vcpkgBin = vcpkgRoots[0] / (isDebugBuild ? 'debug/bin' : 'bin')
+        vcpkgDlls = [
+            'mosquitto.dll',
+            'libssl-3-x64.dll',
+            'libcrypto-3-x64.dll',
+            isDebugBuild ? 'pthreadVC3d.dll' : 'pthreadVC3.dll',
+        ]
+        foreach name : vcpkgDlls
+            fs.copyfile(vcpkgBin / name, name)
+        endforeach
     else
         # Handle transitive cjson dependency which is sometimes required by mosquitto public headers (e.g. on macOS)
         cjsonDep = dependency('libcjson', required: false)

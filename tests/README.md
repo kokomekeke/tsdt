@@ -103,22 +103,13 @@ directory. pytest keeps the last three runs and removes the rest.
 
 ## The dlls on windows
 
-`scgserver.exe` does not start from the build directory on its own. It loads
-`mosquitto.dll`, which sits in the vcpkg directory and is not copied next to the
-executables the way the uhd ones are. The directory holding it goes on `PATH` through
-the `devenv_paths` option, and the tests ask `meson devenv` for that environment and
-give it to every process they start, so `meson` has to be on the path.
+The build copies the dlls the programs load next to them: uhd, libusb, and
+`mosquitto.dll` with the dlls it loads from `vcpkg_installed`. The tests still ask
+`meson devenv` for its environment and give it to every process they start, so `meson`
+has to be on the path.
 
-The option has to name the directory of the same build the import libraries come from,
-`vcpkg_installed/x64-windows/debug/bin` for a debug build and
-`vcpkg_installed/x64-windows/bin` for a release one.
-
-~~~bash
-meson configure build-msvc -Ddevenv_paths=C:/sgx/scg/vcpkg_installed/x64-windows/debug/bin
-~~~
-
-`test_startup.py` fails on purpose when the harness had to fall back to guessing those
-paths itself, so this cannot go unnoticed.
+`test_startup.py` fails on purpose when the harness had to fall back to building that
+environment itself, so this cannot go unnoticed.
 
 ## The http mock by hand
 

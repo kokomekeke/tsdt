@@ -22,18 +22,18 @@ reads `vcpkg.json` and writes the dependencies into `vcpkg_installed`.
 From the project root:
 
 ~~~bat
-meson setup build-msvc -DSSG:have_usrp=true -DSSG:use_oneapi=true -Dcmake_prefix_path=%cd%\vcpkg_installed\x64-windows -Ddevenv_paths=%cd%/vcpkg_installed/x64-windows/debug/bin
-cd build-msvc
-meson devenv
-meson compile
+meson setup build-msvc -DSSG:have_usrp=true -DSSG:use_oneapi=true -Dcmake_prefix_path=%cd%\vcpkg_installed\x64-windows
+meson compile -C build-msvc
 ~~~
 
-`meson devenv` opens a shell with the environment the programs need, which is what puts
-`mosquitto.dll` within reach of `scgserver.exe`. Started from a plain shell it fails on
-that dll.
+The build copies `mosquitto.dll` and the dlls it loads from `vcpkg_installed` next to the
+executables, the same way it copies the uhd and libusb ones, so the programs start from a
+plain shell. A debug build takes them from `debug/bin`, a release build from `bin`,
+because the two hold libraries built against different runtimes. `cmake_prefix_path` has
+to name the `vcpkg_installed/x64-windows` directory and nothing else.
 
-A release build takes `vcpkg_installed/x64-windows/bin` for `devenv_paths` instead of the
-`debug` one, because the two hold libraries built against different runtimes.
+`tools/build.py` builds the configurations in `tools/build_configs.py` the same way, see
+[tools/README.md](../../tools/README.md).
 
 ## Dependency snapshot
 

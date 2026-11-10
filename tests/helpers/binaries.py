@@ -1,9 +1,7 @@
 """Finds the built programs and the environment they need to run.
 
-On windows the programs load dlls that do not sit next to them, mosquitto among them,
-so running them straight out of the build directory fails before main is reached. The
-environment meson devenv sets up has those directories in it, so that is what every
-process the tests start is given.
+Every process the tests start is given the environment meson devenv sets up for the
+build directory. On windows the build copies the dlls the programs load next to them.
 """
 
 import os
