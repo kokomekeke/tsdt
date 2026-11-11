@@ -2,6 +2,14 @@
 #include <numbers>
 #include <variant>
 #include "Common/Assert.hpp"
+#include "AudioFileGenerator.hpp"
+#include "ChirpGenerator.hpp"
+#include "GnssSpoofingGenerator.hpp"
+#include "IQFileGenerator.hpp"
+#include "NoiseGenerator.hpp"
+#include "PulseGenerator.hpp"
+#include "ToneGenerator.hpp"
+#include "ZeroGenerator.hpp"
 #include "SignalTransform.hpp"
 
 namespace Sagax::SCG {

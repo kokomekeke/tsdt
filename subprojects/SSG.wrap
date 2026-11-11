@@ -2,5 +2,5 @@
 ; url = git@bitbucket.org:sgx/ssg.git
 ; http is needed for CI
 url = http://10.1.1.50:3000/SAGAX/ssg.git
-revision = 8dfe952c71e98719b7aae2a81e5e04f32913e02a
+revision = d52568d945efc2287740253883d29d94087281f3
 depth = 1

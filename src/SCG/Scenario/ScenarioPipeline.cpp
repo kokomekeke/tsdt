@@ -15,6 +15,7 @@
 #include "SSG/IO/IQFileOut.hpp"
 #include "SSG/Math/Math.hpp"
 #include "SSG/Resampler/Resampler.hpp"
+#include "SCG/Signal/IQFileGenerator.hpp"
 #include "ScenarioPipeline.hpp"
 
 namespace Sagax::SCG {
