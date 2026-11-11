@@ -8,6 +8,10 @@ All of them use `config.json` and transmit on channel 0 of `r0`, handler `A1` of
 Sidekiq `B15Y`. The analyzer is connected there and nowhere else. Every rid sets
 `gains_db` to 10 on both channels.
 
+`start_ahead_s` is 15 s. Configuring the Sidekiq takes 6 to 9 s on the stage machine, a
+part whose pipeline starts later than that plays late. Steps that configure the radio
+differently are 15 s apart at least, so each of them is its own part with its own lead.
+
 ## Running
 
 On the stage machine, with Spike closed, since the analyzer can only be opened by one
@@ -88,7 +92,7 @@ the pc, through the api in iq mode and from the script in sweep mode.
 
 | run | what it shows |
 |---|---|
-| `coverage` | a sweep of 1150 to 1610 MHz while the radio is retuned to one carrier after the other, every 10 s: 1176.45, 1207.14, 1227.60, the glonass G2 channels k = -7, 0, +6, 1268.52, 1278.75, 1561.098, 1575.42 and the glonass G1 channels k = -7, 0, +6 |
+| `coverage` | a sweep of 1150 to 1610 MHz while the radio is retuned to one carrier after the other, a 4 s cw every 20 s: 1176.45, 1207.14, 1227.60, the glonass G2 channels k = -7, 0, +6, 1268.52, 1278.75, 1561.098, 1575.42 and the glonass G1 channels k = -7, 0, +6 |
 | `tuning` | a cw at L1 stepped by 1 kHz every 2 s, five steps, with bins of about 10 Hz |
 | `bandwidth` | noise 10 kHz, 1 MHz and 20 MHz wide at L1 |
 
