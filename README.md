@@ -10,6 +10,27 @@ They are both here because they share the underlying engine.
 | `scgcommander` | console client that sends those commands through a broker |
 | `scglint` | parses and validates scenario, config, rid and tsd json, without hardware |
 
+## Building
+
+`tools/build.py` builds one of the named configurations in `tools/build_configs.py`, for
+example `msvc-release-usrp`, `gcc-debug-sidekiq` or `sisi-release`. Each one sets every
+meson option itself.
+
+~~~bash
+python tools/build.py -b msvc-debug-usrp     # incremental build in build-msvc-debug-usrp
+python tools/build.py -p msvc-release-usrp   # clean build, then a package in package/
+python tools/build.py -a msvc-release-usrp   # the same, zipped
+~~~
+
+On the SISI machine use:
+
+~~~bash
+python3 tools/build.py -b sisi-release
+~~~
+
+The dependencies have to be in place first, see the building documents below.
+More detailed are docs below.
+
 ## Documentation
 
 | document | what it covers |
@@ -22,7 +43,7 @@ They are both here because they share the underlying engine.
 | [docs/readme/server-config.md](docs/readme/server-config.md) | every key of a server config |
 | [docs/readme/mqtt-protocol.md](docs/readme/mqtt-protocol.md) | the commands read and the messages published |
 | [assets/README.md](assets/README.md) | the json files the programs ship with |
-| [tools/README.md](tools/README.md) | the conformance harness, the broker container, the client mocker |
+| [tools/README.md](tools/README.md) | the build script, the conformance harness, the broker container, the client mocker |
 | [tests/local/README.md](tests/local/README.md) | the end to end test suite |
 | [docs/public/overview.md](docs/public/overview.md) | what the pipeline is and how a scenario describes one |
 | [docs/public/cdr.md](docs/public/cdr.md) | the interference generators the pipeline can build |
