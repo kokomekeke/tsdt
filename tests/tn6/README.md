@@ -64,6 +64,7 @@ config, `scgserver.log`, and a directory per run:
 | `waterfall.f32` | float32 little endian, row major, `rows` x `bins`, dBm per bin |
 | `row_times.f64` | float64 little endian, utc epoch seconds of each row |
 | `waterfall.json` | rows, bins, frequency of the first bin, bin width, analyzer settings, every test status |
+| `waterfall.png` | the waterfall from 2 s before the tsd to 2 s after it, in iq mode only the band the analyzer filter passes. each pixel is the maximum of the rows and bins it covers, the dashed lines are the start and the end of the tsd |
 | `tsd.json` | the tsd that was sent |
 | `messages.jsonl` | everything the server published during the run |
 

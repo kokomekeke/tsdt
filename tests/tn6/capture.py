@@ -14,6 +14,7 @@ Each run writes a directory of its own:
     waterfall.f32    float32 little endian, row major, one row per time slice, dBm per bin
     row_times.f64    float64 little endian, utc epoch seconds of each row
     waterfall.json   what the rows and bins are, the analyzer settings and the test status
+    waterfall.png    the waterfall as a picture
     tsd.json         the tsd that was sent, with the rid urls made absolute
     messages.jsonl   every message the server published during the run
 """
@@ -27,7 +28,10 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "local"))
@@ -44,6 +48,12 @@ TAIL_S = 1.0
 TIMEOUT_S = 60.0
 # the analyzer is read in blocks of about this length
 BLOCK_S = 0.1
+# the picture has at most this many rows and bins, each pixel is the maximum of the rows
+# and bins it covers, so short and narrow signals stay visible
+PNG_ROWS = 2000
+PNG_BINS = 2000
+# the picture starts this long before the tsd and ends this long after it
+PNG_MARGIN_S = 2.0
 
 # bb_api.h
 BB_SWEEPING = 0
@@ -241,6 +251,56 @@ def capture(read_block, broker, mark, topic, test_id, deadline, run_dir):
     return rows, losses, timed_out
 
 
+def write_png(run_dir, meta):
+    """Draws waterfall.png from the files of the run. It shows PNG_MARGIN_S before the start
+    of the tsd to PNG_MARGIN_S after its end, the dashed lines are the start and the end. In
+    iq mode only the band the analyzer filter passes is drawn."""
+    w = meta["waterfall"]
+    a = meta["analyzer"]
+    p = np.fromfile(run_dir / "waterfall.f32", "<f4").reshape(w["rows"], w["bins"])
+    start = datetime.datetime.fromisoformat(meta["start_time"].replace("Z", "+00:00")).timestamp()
+    t = np.fromfile(run_dir / "row_times.f64", "<f8") - start
+    f = w["first_bin_hz"] + w["bin_hz"] * np.arange(w["bins"])
+
+    rows = (t >= -PNG_MARGIN_S) & (t <= meta["tsd_duration_s"] + PNG_MARGIN_S)
+    bins = np.ones(w["bins"], bool)
+    if a["settings"]["mode"] == "iq":
+        bins = np.abs(f - a["settings"]["center_hz"]) <= a["iq_bandwidth_hz"] / 2.0
+    if not rows.any():
+        return
+    p = p[rows][:, bins]
+    t = t[rows]
+    f = f[bins]
+
+    row_step = -(-len(t) // PNG_ROWS)
+    bin_step = -(-len(f) // PNG_BINS)
+    n_rows = len(t) // row_step * row_step
+    n_bins = len(f) // bin_step * bin_step
+    p = p[:n_rows, :n_bins].reshape(n_rows // row_step, row_step, n_bins // bin_step, bin_step).max(axis=(1, 3))
+
+    fig, ax = plt.subplots(figsize=(12, 8))
+    image = ax.imshow(
+        p, aspect="auto", origin="lower", interpolation="nearest", cmap="viridis",
+        extent=[f[0] / 1e6, (f[n_bins - 1] + w["bin_hz"]) / 1e6, t[0], t[n_rows - 1]],
+        vmin=float(np.median(p)), vmax=float(p.max())
+    )
+    ax.ticklabel_format(axis="x", useOffset=False)
+    for y in (0.0, meta["tsd_duration_s"]):
+        ax.axhline(y, color="white", linestyle="--", linewidth=0.8)
+    if a["settings"]["mode"] == "iq":
+        resolution = f"iq {a['sample_rate_hz'] / 1e6:g} MS/s, bin {w['bin_hz']:.4g} Hz, enbw {a['enbw_hz']:.4g} Hz"
+    else:
+        resolution = f"sweep, rbw {a['rbw_hz']:.4g} Hz, bin {w['bin_hz']:.4g} Hz"
+    ax.set_title(f"{meta['test']} {meta['run']}, {meta['tsd']}, start {meta['start_time']}\n"
+                 f"BB60D {a['serial']}, {resolution}, ref level {a['settings']['ref_level_dbm']:g} dBm", fontsize=10)
+    ax.set_xlabel("frequency [MHz]")
+    ax.set_ylabel("time from start_time [s]")
+    fig.colorbar(image, ax=ax, label="dBm per bin")
+    fig.tight_layout()
+    fig.savefig(run_dir / "waterfall.png", dpi=100)
+    plt.close(fig)
+
+
 def run(analyzer, server, broker, config, test_dir, spec, out_dir):
     run_dir = out_dir / spec["name"]
     run_dir.mkdir()
@@ -330,6 +390,7 @@ def run(analyzer, server, broker, config, test_dir, spec, out_dir):
         "unit": "dBm per bin",
     }
     (run_dir / "waterfall.json").write_text(json.dumps(meta, indent=4), encoding="utf-8")
+    write_png(run_dir, meta)
     with open(run_dir / "messages.jsonl", "w", encoding="utf-8") as f:
         for ts, t, payload in broker.since(mark):
             f.write(json.dumps({"topic": t, "payload": payload}) + "\n")
