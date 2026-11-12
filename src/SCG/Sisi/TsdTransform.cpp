@@ -374,6 +374,15 @@ namespace Sagax::SCG {
                     res.errors.push_back(std::format("interferenceSources[{}]: chirp sweepTime_s must be positive", i));
                 }
             }
+            else if(std::holds_alternative<Rid::InterferenceSource::Pulse>(source.variant)) {
+                const auto &v = std::get<Rid::InterferenceSource::Pulse>(source.variant);
+                if(v.rate_hz <= 0.0) {
+                    res.errors.push_back(std::format("interferenceSources[{}]: pulse rate_hz must be positive", i));
+                }
+                if(v.dutyCycle <= 0.0 || v.dutyCycle > 1.0) {
+                    res.errors.push_back(std::format("interferenceSources[{}]: pulse duty_cycle must be in (0, 1]", i));
+                }
+            }
             else if(std::holds_alternative<Rid::InterferenceSource::Spoofing>(source.variant)) {
                 const auto &v = std::get<Rid::InterferenceSource::Spoofing>(source.variant);
 
@@ -442,7 +451,7 @@ namespace Sagax::SCG {
                 double duration_s = source.endTime_s - source.startTime_s;
                 if(!v.trajectory.empty() && v.trajectory.back().t < duration_s) {
                     res.warnings.push_back(std::format(
-                        "interferenceSources[{}]: the trajectory ends at {} s but the source runs for {} s, "
+                        "interferenceSources[{}]: the trajectory ends at {}s but the source runs for {}s, "
                         "the position holds at the last waypoint",
                         i, v.trajectory.back().t, duration_s));
                 }
@@ -547,7 +556,7 @@ namespace Sagax::SCG {
 
             if(step.duration_s < rid.globalSettings.duration_s) {
                 return std::format(
-                    "step[{}]: the step is {} s long and the RID it plays is {} s long",
+                    "step[{}]: the step is {}s long and the RID it plays is {}s long",
                     i, step.duration_s, rid.globalSettings.duration_s
                 );
             }
@@ -573,7 +582,7 @@ namespace Sagax::SCG {
                 if(!difference.empty()) {
                     return std::format(
                         "step[{}] does not configure the radios the way step[{}] does, and the gap "
-                        "between them is {} s, shorter than start_ahead_s {} s: {}",
+                        "between them is {}s, shorter than start_ahead_s {}s: {}",
                         i, previousStep, gap_s, startAhead_s, difference
                     );
                 }
@@ -745,6 +754,12 @@ namespace Sagax::SCG {
                         chirp.rate = 1.0 / chirpSource->sweepTime_s;
                         chirp.span = chirpSource->sweepSpan_hz;
                         signalV.variant = chirp;
+                    }
+                    else if(auto *pulseSource = std::get_if<Rid::InterferenceSource::Pulse>(&source.variant)) {
+                        SignalVariant::Pulse pulse;
+                        pulse.rate = pulseSource->rate_hz;
+                        pulse.duty = pulseSource->dutyCycle;
+                        signalV.variant = pulse;
                     }
                     else if(std::holds_alternative<Rid::InterferenceSource::Spoofing>(source.variant)) {
                         SignalVariant::GnssSpoofing spoofing = GetSpoofing(cfg, source, part.time + Seconds(start_s));

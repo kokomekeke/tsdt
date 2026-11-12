@@ -24,24 +24,30 @@ _Parameters_:
 - span: [Hz, double]
 
 _Algorithm_:
-A random value sampled from a normal distribution is added to each signal sample I/Q component independently.
+White noise is generated at the sample rate of the output, then a lowpass filter keeps the band of width span around the center.
 The random number generator is initialized using a predefined constant seed for reproducibility.
 
-y_i = real_i + j * imag_i
+w_i = real_i + j * imag_i
 real_i ~ N(0, s^2)
 imag_i ~ N(0, s^2)
 s^2 = (psd * f_s / 2)
+y = h * w
 
 where:
-y_i: output signal
+w_i: white noise
+y: output signal
+h: lowpass, cutoff span / 2, gain 1 in the band
 s^2: variance
-f_s: sample rate
+f_s: sample rate of the output
 psd: power spectral density
 
-psd is set to an arbitrary constant, 10^(-6) in this case.
-This corresponds to -60db/Hz.
-The I/Q values are clamped to the [-1.0, 1.0] range individually.
-The constant ensures that the samples dont regularly exceed the  range.
+The filter is a Kaiser windowed sinc of 65537 taps with 80 dB stopband attenuation, applied by overlap-save convolution with FFTs of 131072 points.
+Its transition is about 2.3 kHz wide at 30.72 MHz and scales with the sample rate.
+A span wider than the sample rate fills the whole band.
+
+psd is set to an arbitrary constant, 10^(-5), which is -50 dB/Hz relative to a full scale of 1.0.
+The band carries psd * span.
+The samples are not clamped, the conversion to the radio saturates.
 To change the amplitude, one should adjust the "amplitude" parameter of the _Event_.
 
 ### Chirp

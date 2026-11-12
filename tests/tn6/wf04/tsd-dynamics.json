@@ -1,0 +1,21 @@
+{
+    "name": "wf04 dynamics",
+    "description": "type and intensity change over the scenario",
+    "steps": [
+        {
+            "summary": "types with a gain ramp",
+            "duration_seconds": 20.0,
+            "interference": "rid-types.json"
+        },
+        {
+            "summary": "quiet",
+            "duration_seconds": 5.0,
+            "interference": null
+        },
+        {
+            "summary": "levels",
+            "duration_seconds": 9.0,
+            "interference": "rid-levels.json"
+        }
+    ]
+}

@@ -107,6 +107,7 @@
                     "cw_jammer",
                     "noise_jammer",
                     "chirp_jammer",
+                    "pulse_jammer",
                     "gnss_spoofer"
                     ]
                 },
@@ -149,6 +150,15 @@
                         "sweep_time_s": {
                             "type": "number",
                             "minimum": 0.0001
+                        },
+                        "rate_hz": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                        },
+                        "duty_cycle": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
                         },
                         "constellation": {
                             "type": "string",

@@ -1,0 +1,46 @@
+{
+    "runs": [
+        {
+            "name": "l1",
+            "tsd": "tsd-l1.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1575420000.0,
+                "downsample": 1,
+                "bandwidth_hz": 27000000.0,
+                "fft_size": 4096,
+                "averages": 16,
+                "row_period_s": 0.1,
+                "ref_level_dbm": -10.0
+            }
+        },
+        {
+            "name": "g1",
+            "tsd": "tsd-g1.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1602000000.0,
+                "downsample": 1,
+                "bandwidth_hz": 27000000.0,
+                "fft_size": 4096,
+                "averages": 16,
+                "row_period_s": 0.1,
+                "ref_level_dbm": -10.0
+            }
+        },
+        {
+            "name": "b1i",
+            "tsd": "tsd-b1i.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1561098000.0,
+                "downsample": 1,
+                "bandwidth_hz": 27000000.0,
+                "fft_size": 4096,
+                "averages": 16,
+                "row_period_s": 0.1,
+                "ref_level_dbm": -10.0
+            }
+        }
+    ]
+}

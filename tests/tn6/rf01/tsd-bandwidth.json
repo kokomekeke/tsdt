@@ -1,0 +1,11 @@
+{
+    "name": "rf01 bandwidth",
+    "description": "noise from 10 kHz to 20 MHz wide",
+    "steps": [
+        {
+            "summary": "bandwidth",
+            "duration_seconds": 15.0,
+            "interference": "rid-bandwidth.json"
+        }
+    ]
+}

@@ -11,4 +11,4 @@ services:
       # Mount artifacts output directory
       - ${ARTIFACTS_DIR}:/mnt/artifacts
     # Default command for the builder
-    command: bash -lc "mkdir -p /src && cp -a /workspace/. /src/ && cd /src && ls -la && python3 tools/package.py --type=release --platform=linux --outdir=/mnt/artifacts"
+    command: bash -lc "mkdir -p /src && cp -a /workspace/. /src/ && cd /src && rm -rf package && python3 tools/build.py --archive gcc-release-usrp && cp package/*.zip /mnt/artifacts/"

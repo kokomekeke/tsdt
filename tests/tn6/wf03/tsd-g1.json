@@ -1,0 +1,11 @@
+{
+    "name": "wf03 g1",
+    "description": "noise psd steps",
+    "steps": [
+        {
+            "summary": "g1",
+            "duration_seconds": 21.0,
+            "interference": "rid-g1.json"
+        }
+    ]
+}

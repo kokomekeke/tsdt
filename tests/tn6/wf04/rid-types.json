@@ -1,0 +1,98 @@
+{
+    "metadata": {
+        "version": "1.0.0",
+        "scenario_name": "wf04-types",
+        "created_utc": "2026-11-10T00:00:00Z",
+        "author": "sagax",
+        "description": "the type changes every 5 s while the gain of the channel moves from 0 up to 20 dB and back down"
+    },
+    "global_settings": {
+        "duration_s": 20.0
+    },
+    "radio_settings": [
+        {
+            "radio_id": "r0",
+            "channels": 2,
+            "bandwidth_hz": 30720000,
+            "center_frequencies_hz": [
+                1575420000,
+                1227600000
+            ],
+            "gains_db": [
+                10.0,
+                10.0
+            ]
+        }
+    ],
+    "interference_sources": [
+        {
+            "type": "cw_jammer",
+            "radio_id": "r0",
+            "channel_id": 0,
+            "center_frequency_hz": 1575420000,
+            "power_dbm": -10.0,
+            "start_time_s": 0.0,
+            "end_time_s": 5.0,
+            "parameters": {}
+        },
+        {
+            "type": "noise_jammer",
+            "radio_id": "r0",
+            "channel_id": 0,
+            "center_frequency_hz": 1575420000,
+            "power_dbm": -20.0,
+            "start_time_s": 5.0,
+            "end_time_s": 10.0,
+            "parameters": {
+                "span_hz": 5000000.0
+            }
+        },
+        {
+            "type": "chirp_jammer",
+            "radio_id": "r0",
+            "channel_id": 0,
+            "center_frequency_hz": 1575420000,
+            "power_dbm": -10.0,
+            "start_time_s": 10.0,
+            "end_time_s": 15.0,
+            "parameters": {
+                "span_hz": 10000000.0,
+                "sweep_time_s": 0.01
+            }
+        },
+        {
+            "type": "pulse_jammer",
+            "radio_id": "r0",
+            "channel_id": 0,
+            "center_frequency_hz": 1575420000,
+            "power_dbm": -10.0,
+            "start_time_s": 15.0,
+            "end_time_s": 20.0,
+            "parameters": {
+                "rate_hz": 100.0,
+                "duty_cycle": 0.5
+            }
+        }
+    ],
+    "gain_updates": [
+        {
+            "radio_id": "r0",
+            "channel_id": 0,
+            "step_interval_s": 0.25,
+            "values": [
+                {
+                    "t": 0.0,
+                    "gain": 0.0
+                },
+                {
+                    "t": 10.0,
+                    "gain": 20.0
+                },
+                {
+                    "t": 20.0,
+                    "gain": 0.0
+                }
+            ]
+        }
+    ]
+}

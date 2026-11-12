@@ -1,0 +1,46 @@
+{
+    "runs": [
+        {
+            "name": "types",
+            "tsd": "tsd-types.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1575420000.0,
+                "downsample": 1,
+                "bandwidth_hz": 27000000.0,
+                "fft_size": 1024,
+                "averages": 4,
+                "row_period_s": 0.001,
+                "ref_level_dbm": -10.0
+            }
+        },
+        {
+            "name": "chirp-slow",
+            "tsd": "tsd-chirp-slow.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1575420000.0,
+                "downsample": 8,
+                "bandwidth_hz": 3000000.0,
+                "fft_size": 1024,
+                "averages": 1,
+                "row_period_s": 0.01,
+                "ref_level_dbm": -10.0
+            }
+        },
+        {
+            "name": "chirp-fast",
+            "tsd": "tsd-chirp-fast.json",
+            "analyzer": {
+                "mode": "iq",
+                "center_hz": 1575420000.0,
+                "downsample": 1,
+                "bandwidth_hz": 27000000.0,
+                "fft_size": 256,
+                "averages": 1,
+                "row_period_s": 5e-05,
+                "ref_level_dbm": -10.0
+            }
+        }
+    ]
+}

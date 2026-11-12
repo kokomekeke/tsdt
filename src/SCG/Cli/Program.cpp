@@ -79,6 +79,8 @@ namespace Sagax::SCG::Cli {
     }
 
     void Program::Configure() {
+        pipelineConfig.radioDoLog = true;
+        pipelineConfig.radioLogInterval = std::chrono::milliseconds(5000);
         #ifdef HAVE_USRP
             pipelineConfig.preinit.usrp.usePreinitOnly = false;
         #endif
@@ -171,7 +173,7 @@ namespace Sagax::SCG::Cli {
             Common::Logger::Error("\nerror running pipeline:\n{}", e.what());
             ok = false;
         }
-        Common::Logger::Info("time: {} ms", time_ms);
+        Common::Logger::Info("time: {}ms", time_ms);
         return ok;
     }
 
