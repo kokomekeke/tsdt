@@ -101,7 +101,7 @@ the pc, through the api in iq mode and from the script in sweep mode.
 
 | run | what it shows |
 |---|---|
-| `types` | cw, noise, a chirp and a pulse one after the other, then the parameters one at a time: cw power in 5 dB steps of `power_dbm`, noise 1, 5 and 10 MHz wide, a cw of 0.5 s and one of 1.5 s |
+| `types` | cw, noise, a chirp and a pulse one after the other, then the parameters one at a time: cw power in 10 dB steps of `power_dbm`, noise 1, 5 and 10 MHz wide, a cw of 0.5 s and one of 1.5 s |
 | `chirp-slow` | 1 MHz in 1 s, 1 MHz/s, rows of 10 ms |
 | `chirp-fast` | 20 MHz in 1 ms, then 1568 to 1578 MHz in 0.5 ms, both 20 MHz/ms, rows of 50 us |
 
@@ -111,12 +111,11 @@ Start and stop of a chirp are `center_frequency_hz` -/+ `span_hz` / 2, the slope
 ### WF-03, SSR35
 
 One run per band, `l1`, `g1` and `b1i`. Noise 20 MHz wide on the centre of the band,
-`power_dbm` stepped from -17 to -42 by 5, every 3 s, then 3 s of nothing for the noise
-floor of the analyzer. 1 dB of `power_dbm` is 2 dB at the output, so the steps are 10 dB
-and the range is 50 dB.
+`power_dbm` stepped from -34 to -84 by 10, every 3 s, then 3 s of nothing for the noise
+floor of the analyzer.
 
-The level at the output is not calibrated anywhere in scg, see `TsdTransform.cpp` where
-`power_dbm` is turned into an amplitude. The test shows the density measured at each step,
+`power_dbm` is the level relative to full scale, it is not calibrated to the power at the
+radio output, see `TsdTransform.cpp`. The test shows the density measured at each step,
 which is what has to cover -100 to -50 dBm/Hz. A Sidekiq on its own puts out far less than
 -50 dBm/Hz over 20 MHz, that part needs the amplifier chain, and the analyzer then needs
 an attenuator in front of it, it takes +20 dBm at most.

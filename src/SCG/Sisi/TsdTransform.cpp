@@ -806,7 +806,9 @@ namespace Sagax::SCG {
                         iStart,
                         iEnd,
                         source.center_hz,
-                        std::pow(10.0, source.power_dbm / 10.0), // this is flawed
+                        // power_dbm is the level relative to full scale, 0 is an amplitude of 1.
+                        // it is not calibrated to the power at the radio output
+                        std::pow(10.0, source.power_dbm / 20.0),
                         std::move(gen)
                     } });
                 }

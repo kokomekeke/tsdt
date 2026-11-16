@@ -30,7 +30,7 @@
             "radio_id": "r0",
             "channel_id": 0,
             "center_frequency_hz": 1575420000,
-            "power_dbm": -10.0,
+            "power_dbm": -20.0,
             "start_time_s": 0.0,
             "end_time_s": 5.0,
             "parameters": {}
@@ -40,7 +40,7 @@
             "radio_id": "r0",
             "channel_id": 0,
             "center_frequency_hz": 1575420000,
-            "power_dbm": -20.0,
+            "power_dbm": -40.0,
             "start_time_s": 5.0,
             "end_time_s": 10.0,
             "parameters": {
@@ -52,7 +52,7 @@
             "radio_id": "r0",
             "channel_id": 0,
             "center_frequency_hz": 1575420000,
-            "power_dbm": -10.0,
+            "power_dbm": -20.0,
             "start_time_s": 10.0,
             "end_time_s": 15.0,
             "parameters": {
@@ -65,7 +65,7 @@
             "radio_id": "r0",
             "channel_id": 0,
             "center_frequency_hz": 1575420000,
-            "power_dbm": -10.0,
+            "power_dbm": -20.0,
             "start_time_s": 15.0,
             "end_time_s": 20.0,
             "parameters": {

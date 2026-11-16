@@ -27,7 +27,7 @@
             "radio_id": "r1",
             "channel_id": 1,
             "center_frequency_hz": 1227600000,
-            "power_dbm": -10.0,
+            "power_dbm": -20.0,
             "start_time_s": 0.0,
             "end_time_s": 0.5,
             "parameters": {}
