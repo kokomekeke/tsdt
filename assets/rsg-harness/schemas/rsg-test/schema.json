@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "TN5-IRD-RSG-TEST test status on MQTT topic tm/sg/test. IRD NAVISP3-SDD-NEUR-032-D05-A01 Issue 1.10, Annex A.",
+  "title": "RSG Test Status Schema v1.1",
+  "description": "Schema for TN5-IRD-RSG test status messages on tm/sg/test. One message per state change per test.",
+  "type": "object",
+  "required": [
+    "timestamp",
+    "test_id",
+    "test_status"
+  ],
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^.*Z$",
+      "description": "TN5-IRD-RSG-10: ISO 8601 format with UTC zone designator 'Z'."
+    },
+    "test_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "TN5-IRD-RSG-11: test_id of the TEST_SETUP command (TN5-IRD-TMS-40) that configured the test; equal to the TMS session id (TN5-IRD-TMS-02)."
+    },
+    "test_status": {
+      "type": "string",
+      "enum": [
+        "TEST_INIT",
+        "TEST_PREPARE",
+        "TEST_READY",
+        "TEST_RUNNING",
+        "TEST_COMPLETED",
+        "TEST_FAILED"
+      ],
+      "description": "TN5-IRD-RSG-12: Current preparation or execution state of the test."
+    },
+    "detail": {
+      "type": "string",
+      "description": "TN5-IRD-RSG-13: Optional human-readable detail, e.g. the failure reason for TEST_FAILED."
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "TN5-IRD-RSG radio status on MQTT topic tm/sg. IRD NAVISP3-SDD-NEUR-032-D05-A01 Issue 1.10, Annex A.",
+  "title": "RSG Radio Status Schema v1.2",
+  "description": "Schema for TN5-IRD-RSG compliant radio status messages on tm/sg.",
+  "type": "object",
+  "required": [
+    "timestamp",
+    "type"
+  ],
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^.*Z$",
+      "description": "ISO 8601 format with UTC zone designator 'Z'."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "inactive"
+      ],
+      "description": "Deprecated; derived from type (none = inactive, otherwise active). New senders should omit it."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "spoofing",
+        "jamming",
+        "none"
+      ],
+      "description": "Classification of the emitted interference; none = no emission."
+    },
+    "description": {
+      "type": "object",
+      "description": "Scenario-specific information containing characterization parameters."
+    }
+  }
+}

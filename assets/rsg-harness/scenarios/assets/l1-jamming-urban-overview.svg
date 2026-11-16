@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a0d00"/>
+      <stop offset="100%" stop-color="#2d1a00"/>
+    </linearGradient>
+    <radialGradient id="jammer-glow" cx="50%" cy="50%">
+      <stop offset="0%" stop-color="#f97316" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="800" height="450" fill="url(#bg)"/>
+
+  <!-- Jammer glow -->
+  <circle cx="400" cy="250" r="200" fill="url(#jammer-glow)"/>
+
+  <!-- City blocks -->
+  <rect x="60"  y="180" width="60" height="200" fill="#2d1f0a" opacity="0.8"/>
+  <rect x="130" y="210" width="45" height="170" fill="#2d1f0a" opacity="0.7"/>
+  <rect x="185" y="160" width="70" height="220" fill="#2d1f0a" opacity="0.9"/>
+  <rect x="480" y="170" width="55" height="210" fill="#2d1f0a" opacity="0.8"/>
+  <rect x="545" y="200" width="65" height="180" fill="#2d1f0a" opacity="0.7"/>
+  <rect x="620" y="155" width="50" height="225" fill="#2d1f0a" opacity="0.9"/>
+  <rect x="680" y="190" width="60" height="190" fill="#2d1f0a" opacity="0.7"/>
+
+  <!-- Road -->
+  <rect x="0" y="355" width="800" height="60" fill="#1c1208"/>
+  <rect x="0"   y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+  <rect x="90"  y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+  <rect x="180" y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+  <rect x="270" y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+  <rect x="360" y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+  <rect x="450" y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+  <rect x="540" y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+  <rect x="630" y="383" width="60" height="4" fill="#4a3010" opacity="0.8"/>
+
+  <!-- Route loop (degraded style) -->
+  <path d="M 130 355 Q 130 280 200 260 Q 400 220 600 260 Q 670 280 670 355"
+        fill="none" stroke="#f97316" stroke-width="3" stroke-dasharray="10,4" opacity="0.7"/>
+
+  <!-- Jammer interference waves -->
+  <circle cx="400" cy="260" r="50"  fill="none" stroke="#f97316" stroke-width="1.5" opacity="0.6"/>
+  <circle cx="400" cy="260" r="90"  fill="none" stroke="#f97316" stroke-width="1.5" opacity="0.4"/>
+  <circle cx="400" cy="260" r="130" fill="none" stroke="#f97316" stroke-width="1.5" opacity="0.2"/>
+
+  <!-- Jammer icon -->
+  <rect x="378" y="238" width="44" height="44" rx="8" fill="#431407"/>
+  <text x="400" y="268" text-anchor="middle" font-family="Arial" font-size="22" fill="#f97316">⚡</text>
+
+  <!-- Satellite icons (degraded) -->
+  <circle cx="680" cy="60" r="6" fill="#60a5fa" opacity="0.4"/>
+  <circle cx="720" cy="40" r="5" fill="#60a5fa" opacity="0.3"/>
+  <circle cx="740" cy="70" r="4" fill="#60a5fa" opacity="0.4"/>
+  <!-- Interference cross on signals -->
+  <line x1="680" y1="66" x2="400" y2="340" stroke="#f97316" stroke-width="1" opacity="0.15"/>
+  <line x1="720" y1="45" x2="400" y2="340" stroke="#f97316" stroke-width="1" opacity="0.15"/>
+
+  <!-- Vehicle marker (degraded) -->
+  <circle cx="400" cy="345" r="8" fill="#f97316"/>
+  <circle cx="400" cy="345" r="14" fill="none" stroke="#f97316" stroke-width="1.5" opacity="0.5"/>
+
+  <!-- Signal quality indicator (degraded) -->
+  <rect x="40" y="40" width="120" height="60" rx="6" fill="#1a0900" opacity="0.9"/>
+  <text x="54" y="62" font-family="monospace" font-size="10" fill="#9ca3af">SIGNAL QUALITY</text>
+  <rect x="54" y="70" width="14" height="20" rx="2" fill="#f97316"/>
+  <rect x="72" y="76" width="14" height="14" rx="2" fill="#78350f"/>
+  <rect x="90" y="78" width="14" height="12" rx="2" fill="#78350f"/>
+  <rect x="108" y="80" width="14" height="10" rx="2" fill="#78350f"/>
+
+  <!-- Title -->
+  <text x="400" y="100" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#fed7aa">L1 Noise Jamming — Urban Route</text>
+  <text x="400" y="126" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#92400e">Broadband noise jammer on GPS L1 · Moderate → Strong · 4 km urban loop</text>
+
+  <!-- Status badge -->
+  <rect x="310" y="145" width="180" height="28" rx="14" fill="#431407"/>
+  <text x="400" y="164" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="12" font-weight="600" fill="#f97316">⚡ JAMMING SCENARIO</text>
+</svg>
