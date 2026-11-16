@@ -6,7 +6,7 @@ them through `scgserver` and records the radio output as a waterfall.
 
 All of them use `config.json` and transmit on channel 0 of `r0`, handler `A1` of the
 Sidekiq `B15Y`. The analyzer is connected there and nowhere else. Every rid sets
-`gains_db` to 10 on both channels.
+`gains_db` to 10 on both channels, except WF-03, which sets 47 on channel 0.
 
 `start_ahead_s` is 15 s. Configuring the Sidekiq takes 6 to 9 s on the stage machine, a
 part whose pipeline starts later than that plays late. Steps that configure the radio
@@ -112,13 +112,16 @@ Start and stop of a chirp are `center_frequency_hz` -/+ `span_hz` / 2, the slope
 
 One run per band, `l1`, `g1` and `b1i`. Noise 20 MHz wide on the centre of the band,
 `power_dbm` stepped from -34 to -84 by 10, every 3 s, then 3 s of nothing for the noise
-floor of the analyzer.
+floor of the analyzer. Channel 0 runs at `gains_db` 47. The NV100 datasheet gives a tx gain
+range of 0 to 48 dB and a typical output of +5 dBm. The analyzer reference level is
++10 dBm so the strongest step does not overload it.
 
 `power_dbm` is the level relative to full scale, it is not calibrated to the power at the
 radio output, see `TsdTransform.cpp`. The test shows the density measured at each step,
-which is what has to cover -100 to -50 dBm/Hz. A Sidekiq on its own puts out far less than
--50 dBm/Hz over 20 MHz, that part needs the amplifier chain, and the analyzer then needs
-an attenuator in front of it, it takes +20 dBm at most.
+which is what has to cover -100 to -50 dBm/Hz. At gain 47 the strongest step comes out
+around -79 dBm/Hz. A Sidekiq on its own cannot reach -50 dBm/Hz over 20 MHz, that part
+needs the amplifier chain, and the analyzer then needs an attenuator in front of it, it
+takes +20 dBm at most.
 
 ### WF-04, SSR32
 
