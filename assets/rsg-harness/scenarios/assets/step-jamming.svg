@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" width="400" height="200">
+  <rect width="400" height="200" fill="#0a1628"/>
+  <rect width="400" height="200" fill="#431407" opacity="0.3"/>
+
+  <!-- Degraded signal bars -->
+  <rect x="152" y="95" width="18" height="30" rx="3" fill="#f97316"/>
+  <rect x="178" y="108" width="18" height="17" rx="3" fill="#78350f"/>
+  <rect x="204" y="112" width="18" height="13" rx="3" fill="#78350f"/>
+  <rect x="230" y="115" width="18" height="10" rx="3" fill="#78350f"/>
+
+  <!-- Lightning bolt -->
+  <text x="200" y="55" text-anchor="middle" font-family="Arial" font-size="30" fill="#f97316">⚡</text>
+
+  <!-- Label -->
+  <text x="200" y="155" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="16" font-weight="600" fill="#f97316">JAMMING ACTIVE</text>
+  <text x="200" y="178" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="11" fill="#fb923c" opacity="0.7">Noise jammer on GPS L1</text>
+
+  <!-- Pulse rings -->
+  <circle cx="200" cy="38" r="14" fill="none" stroke="#f97316" stroke-width="1.5" opacity="0.4"/>
+  <circle cx="200" cy="38" r="22" fill="none" stroke="#f97316" stroke-width="1" opacity="0.2"/>
+</svg>

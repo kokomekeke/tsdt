@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a0000"/>
+      <stop offset="100%" stop-color="#2d0a0a"/>
+    </linearGradient>
+    <radialGradient id="spoof-glow" cx="50%" cy="50%">
+      <stop offset="0%" stop-color="#dc2626" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#dc2626" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="800" height="450" fill="url(#bg)"/>
+
+  <!-- Spoofing glow -->
+  <circle cx="400" cy="300" r="220" fill="url(#spoof-glow)"/>
+
+  <!-- Highway (long straight road) -->
+  <rect x="0" y="320" width="800" height="80" fill="#1c0808"/>
+  <!-- Lane markings -->
+  <rect x="0"   y="358" width="80" height="4" fill="#3a1010" opacity="0.8"/>
+  <rect x="110" y="358" width="80" height="4" fill="#3a1010" opacity="0.8"/>
+  <rect x="220" y="358" width="80" height="4" fill="#3a1010" opacity="0.8"/>
+  <rect x="330" y="358" width="80" height="4" fill="#3a1010" opacity="0.8"/>
+  <rect x="440" y="358" width="80" height="4" fill="#3a1010" opacity="0.8"/>
+  <rect x="550" y="358" width="80" height="4" fill="#3a1010" opacity="0.8"/>
+  <rect x="660" y="358" width="80" height="4" fill="#3a1010" opacity="0.8"/>
+  <!-- Shoulder lines -->
+  <rect x="0" y="322" width="800" height="3" fill="#4a1515" opacity="0.6"/>
+  <rect x="0" y="395" width="800" height="3" fill="#4a1515" opacity="0.6"/>
+
+  <!-- True vehicle position (left, solid) -->
+  <circle cx="200" cy="340" r="8" fill="#22c55e"/>
+  <text x="200" y="310" text-anchor="middle" font-family="monospace" font-size="10" fill="#22c55e">TRUE</text>
+
+  <!-- Spoofed (reported) position (offset, dashed) -->
+  <circle cx="560" cy="250" r="8" fill="#dc2626"/>
+  <text x="580" y="240" text-anchor="middle" font-family="monospace" font-size="10" fill="#dc2626">REPORTED</text>
+
+  <!-- Offset arrow -->
+  <line x1="208" y1="334" x2="550" y2="258" stroke="#dc2626" stroke-width="2" stroke-dasharray="8,4" opacity="0.8"/>
+  <polygon points="550,258 536,268 542,254" fill="#dc2626"/>
+  <!-- Offset label -->
+  <text x="390" y="285" text-anchor="middle" font-family="monospace" font-size="11" fill="#fca5a5">~500 m offset</text>
+
+  <!-- Spoofing source indicator -->
+  <rect x="355" y="170" width="90" height="44" rx="8" fill="#450a0a"/>
+  <text x="400" y="188" text-anchor="middle" font-family="Arial" font-size="10" fill="#fca5a5">SPOOFER</text>
+  <text x="400" y="208" text-anchor="middle" font-family="Arial" font-size="18" fill="#dc2626">◈</text>
+
+  <!-- Fake signal lines from spoofer to satellite positions -->
+  <line x1="400" y1="192" x2="680" y2="60" stroke="#dc2626" stroke-width="1.5" opacity="0.3" stroke-dasharray="5,3"/>
+  <line x1="400" y1="192" x2="720" y2="40" stroke="#dc2626" stroke-width="1.5" opacity="0.3" stroke-dasharray="5,3"/>
+  <line x1="400" y1="192" x2="740" y2="80" stroke="#dc2626" stroke-width="1.5" opacity="0.3" stroke-dasharray="5,3"/>
+
+  <!-- Satellite icons -->
+  <circle cx="680" cy="60" r="6" fill="#60a5fa" opacity="0.5"/>
+  <circle cx="720" cy="40" r="5" fill="#60a5fa" opacity="0.5"/>
+  <circle cx="740" cy="80" r="4" fill="#60a5fa" opacity="0.5"/>
+
+  <!-- Title -->
+  <text x="400" y="80" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#fecaca">GPS Spoofing — Highway Position Offset</text>
+  <text x="400" y="106" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="13" fill="#7f1d1d">GNSS spoofer · 500 m NE offset · GPS L1 C/A · 6 km highway</text>
+
+  <!-- Status badge -->
+  <rect x="300" y="125" width="200" height="28" rx="14" fill="#450a0a"/>
+  <text x="400" y="144" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="12" font-weight="600" fill="#dc2626">◈ SPOOFING SCENARIO</text>
+</svg>

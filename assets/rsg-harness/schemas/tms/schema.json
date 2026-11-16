@@ -1,0 +1,202 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TMS Command Schema v2.0",
+  "description": "TN5-IRD-TMS command messages published by TMS on cmd/tms.",
+  "$comment": "TN5-IRD-TMS. IRD NAVISP3-SDD-NEUR-032-D05-A01 Issue 1.10, Annex A.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "timestamp",
+    "id",
+    "command",
+    "extras"
+  ],
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^.*Z$",
+      "description": "TN5-IRD-TMS-01: UTC transmission time."
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "TN5-IRD-TMS-02: Unique session identifier (UUID v4)."
+    },
+    "command": {
+      "type": "string",
+      "enum": [
+        "TEST_SETUP",
+        "TEST_CANCEL",
+        "TEST_START",
+        "INT_STOP",
+        "TEST_END"
+      ],
+      "description": "TN5-IRD-TMS-03: Operational command."
+    },
+    "extras": {
+      "type": "object",
+      "description": "TN5-IRD-TMS-04: Command-specific payload."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "TEST_SETUP"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "extras": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "test_id",
+              "scenario_url",
+              "start_time"
+            ],
+            "properties": {
+              "test_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "TN5-IRD-TMS-40: Identifier of the test to be configured. Equal to the session id (TN5-IRD-TMS-02)."
+              },
+              "scenario_url": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https?://(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}(:[0-9]{1,5})?/",
+                "description": "TN5-IRD-TMS-41: HTTP(S) URL of the Test Scenario Definition (TN5-IRD-SDF). The host shall be a literal IPv4 address."
+              },
+              "start_time": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^.*Z$",
+                "description": "TN5-IRD-TMS-42: Absolute UTC time at which RF execution shall begin."
+              },
+              "customer": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "TN5-IRD-TMS-43: Entity owning the test."
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "TN5-IRD-TMS-44: Unique ID or name of the UUT."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "TEST_CANCEL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "extras": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "test_id"
+            ],
+            "properties": {
+              "test_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "TN5-IRD-TMS-50: Test to be cancelled. Equal to the session id (TN5-IRD-TMS-02)."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "TEST_START"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "extras": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "test_id"
+            ],
+            "properties": {
+              "test_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "TN5-IRD-TMS-80: Test to be authorized for execution. Equal to the session id (TN5-IRD-TMS-02)."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "INT_STOP"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "extras": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "test_id"
+            ],
+            "properties": {
+              "test_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "TN5-IRD-TMS-60: Test whose active interference shall be stopped. Equal to the session id (TN5-IRD-TMS-02)."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "TEST_END"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "extras": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "test_id"
+            ],
+            "properties": {
+              "test_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "TN5-IRD-TMS-70: Test session being ended. Equal to the session id (TN5-IRD-TMS-02)."
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
