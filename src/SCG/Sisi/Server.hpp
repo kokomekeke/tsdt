@@ -59,10 +59,19 @@ namespace Sagax::SCG::Server {
         SCG::ServerConfig config;
         SCG::PipelineConfig pipelineConfig;
 
+        struct FetchResult {
+            CommandError error;
+            TsdSources sources;
+            std::vector<std::string> warnings;
+        };
+
         // scheduler outlives threadPool, the preparation running there reads the tests
         TestScheduler scheduler;
         std::stop_source preparationStop;
         std::future<std::string> preparation;
+        // reads the tsd of the test DueForFetch gives, on threadPool
+        std::future<FetchResult> fetch;
+        std::string fetchTestId;
 
         // threadPool outlives the engine in ctx
         Common::ThreadPool threadPool;
@@ -109,6 +118,7 @@ namespace Sagax::SCG::Server {
         void PublishSignalStatus();
         CommandError CancelTest(const CommandMessage::TestCancel &command);
         CommandError StopTransmission();
+        void UpdateFetch();
         void StartPreparation(ScheduledTest &test);
         bool PreparationDone();
         void FinishPreparation(ScheduledTest &test);

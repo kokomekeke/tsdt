@@ -4,6 +4,7 @@
 #include <iostream>
 #include <format>
 #include <string>
+#include <vector>
 
 #include "Common/Logger.hpp"
 #include "Common/Defer.hpp"
@@ -165,11 +166,9 @@ namespace Sagax::SCG::Lint {
                 }
             }
 
-            // the tsd functions log through a handle, the linter has none of its own
-            Common::Logger::Handle lh;
             TsdSources sources;
             {
-                CommandError error = FetchTsd(lh, config, tsdPath, sources);
+                CommandError error = FetchTsd(config, tsdPath, sources);
                 if(!error.empty()) {
                     Common::Logger::Error("failed to read the tsd:\n{}", error.c_str());
                     return EXIT_ERROR;
@@ -177,7 +176,11 @@ namespace Sagax::SCG::Lint {
             }
 
             {
-                CommandError error = ValidateTsdSources(lh, config, sources);
+                std::vector<std::string> warnings;
+                CommandError error = ValidateTsdSources(config, sources, warnings);
+                for(auto &w : warnings) {
+                    Common::Logger::Warn("{}", w.c_str());
+                }
                 if(!error.empty()) {
                     Common::Logger::Error("{}", error.c_str());
                     return EXIT_VALIDATION_FAILED;

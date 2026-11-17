@@ -20,6 +20,7 @@ On linux the same line with the directory that build sits in.
 | `test_fetch.py` | every way reading a tsd and the rid of a step can go, over mqtt and through `scglint` |
 | `test_lint.py` | `scglint`, against the files in `data` and the tsds the tests write |
 | `test_assets.py` | the json files in `assets`, a check on the data rather than on the code |
+| `test_setup_fetch.py` | reading the tsd of a setup: commands handled meanwhile, one setup at a time, cancelling and refusing setups that wait for it |
 | `test_commands.py` | commands the server has to refuse, the ones it only accepts, cancelling and TEST_START |
 | `test_stop.py` | INT_STOP, which ends the transmission, and the authorization of the playback |
 | `test_logging.py` | the line the mqtt client writes for every message it sends and reads, and `log_mqtt` turning it off |
@@ -61,6 +62,10 @@ url. So a test that schedules anything needs two files, and both are written int
 temporary directory: `helpers/rid.py` writes the rid and `helpers/tsd.py` wraps it in a
 tsd of one step. The `tsd_path` fixture does both and is what most tests pass to
 `setup`.
+
+The server reads the tsd after it handled the command, so `setup` waits for the first
+status of the test or an error naming it before it returns. `send(setup_command(...))`
+sends one without waiting.
 
 A step url has to be absolute, so a tsd only works on the machine it was written for, and
 the tests write theirs instead of reading the ones under `assets`. The tsds the tests

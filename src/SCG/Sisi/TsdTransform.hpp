@@ -5,7 +5,6 @@
 #include <optional>
 #include <string>
 #include <vector>
-#include "Common/Logger.hpp"
 #include "SCG/Scenario/PipelineConfig.hpp"
 #include "SCG/Scenario/ScenarioPipeline.hpp"
 #include "SCG/Scenario/Validate.hpp"
@@ -35,10 +34,11 @@ namespace Sagax::SCG {
     // reads the tsd at the url and then the rid of every step, and parses each one. a url
     // named by several steps is read once and the later steps take a copy. the timeout of
     // the config applies to each read on its own
-    CommandError FetchTsd(const Common::Logger::Handle &lh, const ServerConfig &cfg, const std::string &url, TsdSources &out);
+    CommandError FetchTsd(const ServerConfig &cfg, const std::string &url, TsdSources &out);
 
-    // validates the rid of every step on its own, an error names its step
-    CommandError ValidateTsdSources(const Common::Logger::Handle &lh, const ServerConfig &cfg, const TsdSources &sources);
+    // validates the rid of every step on its own. the error names its step and holds every
+    // error of its rid, the warnings of every rid are added to warnings and name their step
+    CommandError ValidateTsdSources(const ServerConfig &cfg, const TsdSources &sources, std::vector<std::string> &warnings);
 
     // the tsd cut into parts, each one played by a pipeline of its own. offsets and
     // durations are in seconds from the start of the tsd

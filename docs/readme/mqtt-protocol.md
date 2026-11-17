@@ -24,6 +24,10 @@ Each one is an object with a `command` and an `extras`.
 
 `start_time` is ISO 8601 with an offset, `2026-09-02T14:30:00+02:00`.
 
+The tsd and its rids are read after `TEST_SETUP` arrives, one setup at a time in the order
+they came. The test is scheduled, and its first status published, once they are read. A
+`TEST_CANCEL` that comes while they are read drops the test when the read is over.
+
 The pipeline of a test starts `start_ahead_s` before the start time either way, but hands
 no sample to the radios until `TEST_START` came. A test that is not authorized by its start
 time fails. The directory of a test is removed once it is completed, failed or cancelled.

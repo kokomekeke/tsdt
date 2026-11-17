@@ -292,7 +292,7 @@ namespace Sagax::SCG::Server {
         Common::Logger::Info(lh, "preparation started: {}", test.testId);
 
         preparationStop = std::stop_source{};
-        preparation = threadPool.Dispatch(true, [this, &test, stop = preparationStop.get_token()]() {
+        preparation = threadPool.Dispatch(true, false, [this, &test, stop = preparationStop.get_token()]() {
             std::string error;
             try {
                 scheduler.Prepare(test, stop);
@@ -483,7 +483,47 @@ namespace Sagax::SCG::Server {
         }
     }
 
+    // one fetch runs at a time, for the test DueForFetch gives. a test cancelled before its
+    // fetch started is handed over without one. the task is detachable and owns everything it
+    // touches, the dispose of the pool does not wait for it. the main loop sees the result on
+    // its next pass
+    void Server::UpdateFetch() {
+        if(fetch.valid()) {
+            if(fetch.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                return;
+            }
+            FetchResult result = fetch.get();
+            ScheduledTest *fetched = scheduler.DueForFetch();
+            Common::Assert(fetched != nullptr && fetched->testId == fetchTestId, "the fetched test is the first fetching one");
+            scheduler.SetFetched(*fetched, result.error, result.sources, result.warnings);
+        }
+
+        ScheduledTest *test = scheduler.DueForFetch();
+        while(test != nullptr && test->cancelled) {
+            scheduler.SetFetched(*test, {}, {}, {});
+            test = scheduler.DueForFetch();
+        }
+        if(test == nullptr) {
+            return;
+        }
+        fetchTestId = test->testId;
+        fetch = threadPool.Dispatch(true, true, [url = test->command.scenarioUrl, cfg = config]() {
+            FetchResult result;
+            try {
+                result.error = FetchTsd(cfg, url, result.sources);
+                if(result.error.empty()) {
+                    result.error = ValidateTsdSources(cfg, result.sources, result.warnings);
+                }
+            }
+            catch(const std::exception &e) {
+                result.error = e.what();
+            }
+            return result;
+        });
+    }
+
     void Server::UpdateSchedule() {
+        UpdateFetch();
         scheduler.FailMissed();
 
         if(ScheduledTest *test = scheduler.Active()) {
@@ -672,6 +712,9 @@ namespace Sagax::SCG::Server {
         });
         Common::Defer disposeRunning([this](){
             StopActive();
+        });
+        Common::Defer dropFetching([this](){
+            scheduler.DropFetching();
         });
 
         radioMonitor.onNotReady = [this]() {

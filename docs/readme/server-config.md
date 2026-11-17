@@ -13,7 +13,7 @@ these files.
 | `mock_radios` | yes | every radio is replaced by a device that only paces the pipeline |
 | `status_update_period_s` | yes | how often the signal status is published while nothing changes |
 | `start_ahead_s` | yes | how early the pipeline starts, its output held back until the exact time |
-| `scenario_fetch_timeout_s` | no, 2.0 | the whole exchange with the machine a tsd or rid is read from |
+| `scenario_fetch_timeout_s` | no, 2.0 | the whole exchange with the machine a tsd or rid is read from, the lookup of its name not included |
 | `gnss_ephemeris_file` | no, empty | rinex navigation file, needed by any rid with a gnss spoofer. Its ephemerides are moved to the time of the test |
 | `mock_gnss` | no, false | a gnss spoofer is replaced by silence instead of being generated |
 | `prerecord_gnss` | no, true | a gnss spoofer is recorded while the test is prepared. When false the engine generates it while the test plays, with one thread |

@@ -24,7 +24,8 @@ to, so put it in `broker_host` of the config:
 ## The test document
 
 `TEST_SETUP` names a TSD, and every step of the TSD names its rid by an absolute url,
-`file://` or `http://`. An absolute url only holds on the machine it was written for, so
+`file://` or `http://`. The host of an `http://` url is an ip address or a name. An
+absolute url only holds on the machine it was written for, so
 the tsds under `assets/tsd` work on the stage machine only. Elsewhere write one next to the
 rids it plays.
 

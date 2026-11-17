@@ -53,7 +53,7 @@ namespace Sagax::SCG {
         iNextGainUpdate = 0;
         warnings.clear();
         running = true;
-        task = threadPool.Dispatch(true, [this]() {
+        task = threadPool.Dispatch(true, false, [this]() {
             try {
                 Run();
             }

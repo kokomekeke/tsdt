@@ -32,7 +32,7 @@ SERVED = [
 
 # name, how the location is written, the text the answer must carry
 LOCAL = [
-    ("host_is_a_name", "name_host", "has to be an ip address"),
+    ("host_is_unknown", "unknown_host", "could not look up"),
     ("bare_path", "bare", 'has to begin with "file://" or "http://"'),
     ("relative_file_url", "relative", "empty host and an absolute path"),
     ("unknown_scheme", "ftp", "scheme of a location has to be http or file"),
@@ -56,8 +56,8 @@ def config_with_timeout(tmp_path, seconds):
 def local_url(kind, tsd_path):
     if kind == "closed_port":
         return f"http://127.0.0.1:{free_port()}/tsd.json"
-    if kind == "name_host":
-        return "http://localhost:8000/tsd.json"
+    if kind == "unknown_host":
+        return "http://no-such-host.invalid/tsd.json"
     if kind == "bare":
         return str(tsd_path)
     if kind == "relative":
@@ -145,6 +145,27 @@ def full_backlog_url():
     listener.close()
 
 
+# localhost can give ::1 before 127.0.0.1, and the mock only listens on the second one. the
+# refusal from ::1 takes about two seconds on windows, the timeout is set well above it
+
+
+def test_a_host_name_is_looked_up(server, http_mock, tsd_path):
+    instance = server(fetch_timeout_s=6.0)
+    mock = http_mock(directory=tsd_path.parent, mode="serve")
+    url = mock.url("tsd.json").replace("127.0.0.1", "localhost")
+    mark = instance.setup(url, test_id="byname")
+    instance.expect_no_error(mark)
+    assert instance.wait_for_log("test scheduled: byname")
+
+
+def test_through_lint_a_host_name_is_looked_up(build, http_mock, tsd_path, tmp_path):
+    mock = http_mock(directory=tsd_path.parent, mode="serve")
+    url = mock.url("tsd.json").replace("127.0.0.1", "localhost")
+    result = build.run("scglint", ["tsd", config_with_timeout(tmp_path, 6.0), url])
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+
+
 def test_a_closed_port_is_refused(server, tsd_path):
     """Six seconds to wait, and the refusal arrives long before that."""
     instance = server(fetch_timeout_s=6.0)
@@ -229,7 +250,7 @@ def test_a_url_two_steps_name_is_read_once(scgserver, http_mock, rid_path, tmp_p
     mark = scgserver.setup(tsd.as_uri(), test_id="readonce")
     scgserver.expect_no_error(mark)
     assert scgserver.wait_for_log("test scheduled: readonce")
-    assert scgserver.log.count("reading the RID of step") == 1, scgserver.log
+    assert mock.requests == ["/rid.json"], mock.requests
 
 
 def test_a_document_that_is_not_a_tsd_is_reported(scgserver, tmp_path):

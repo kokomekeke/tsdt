@@ -21,6 +21,8 @@
 namespace Sagax::SCG {
 
     struct ScheduledTest {
+        // fetching: its tsd and rids are read, one test at a time in the order the setups
+        // came. it has no scenario yet, it is not saved and no status is published for it
         // pending: waits for its preparation
         // preparing: the directory is set up and the jobs run
         // ready: prepared, waits for its playback
@@ -31,6 +33,7 @@ namespace Sagax::SCG {
         // a preparing, starting or playing test is the active one. there is at most one, and
         // nothing else is prepared or played while it is there
         enum struct State {
+            fetching,
             pending,
             preparing,
             ready,
@@ -55,6 +58,8 @@ namespace Sagax::SCG {
         // TEST_START came. the pipeline of a part hands no sample to the radios before it,
         // and a test that is not authorized by its time fails
         bool authorized = false;
+        // TEST_CANCEL came while fetching, the test is dropped when the fetch is over
+        bool cancelled = false;
     };
 
     // the tests from their setup until they are over. the caller runs the preparation and
@@ -75,7 +80,6 @@ namespace Sagax::SCG {
         void SaveState(const ScheduledTest &test);
 
         CommandError CheckSetup(const CommandMessage::TestSetup &command, std::chrono::system_clock::time_point &time);
-        CommandError Accept(const CommandMessage::TestSetup &command);
         CommandError CheckOverlap(const ScheduledTest &test);
         CommandError CheckPreparationQueue(const ScheduledTest &test);
         CommandError CreateTest(
@@ -101,17 +105,21 @@ namespace Sagax::SCG {
         // it may be earlier than the one set before
         void SetNow(std::chrono::system_clock::time_point now_);
 
-        // a refused setup is published as failed, unless its test id is already scheduled
+        // a setup that passes the checks of the command becomes a fetching test. a refused setup
+        // is published as failed, unless its test id is already scheduled
         CommandError Schedule(const CommandMessage::TestSetup &command);
         // until the time of the test
         CommandError Authorize(const std::string &testId);
-        // the caller stops the preparation or the playback of the test first
+        // the caller stops the preparation or the playback of the test first. a fetching test
+        // is marked cancelled and dropped by SetFetched
         CommandError Cancel(const std::string &testId);
         void Restore();
 
         // queries
 
         ScheduledTest *Active();
+        // the fetching test that came first, the one being fetched while a fetch runs
+        ScheduledTest *DueForFetch();
         // the pending test that starts first, when no test is active and its preparation
         // would end before the start_ahead of every ready test
         ScheduledTest *DueForPreparation();
@@ -132,6 +140,16 @@ namespace Sagax::SCG {
 
         // the pending and ready tests whose time has come are failed
         void FailMissed();
+        // the outcome of the fetch of a fetching test. a cancelled test is failed whatever the
+        // outcome. otherwise the start time is checked again and the test is built and becomes
+        // pending, or it is failed with the reason going to onError. the test is replaced by
+        // the one built, the reference is not valid after the call
+        void SetFetched(
+            ScheduledTest &test,
+            const CommandError &fetchError,
+            const TsdSources &sources,
+            const std::vector<std::string> &warnings
+        );
         void SetPreparing(ScheduledTest &test);
         void SetReady(ScheduledTest &test);
         void SetStarting(ScheduledTest &test);
@@ -140,6 +158,8 @@ namespace Sagax::SCG {
         void SetDone(ScheduledTest &test);
         void SetFailed(ScheduledTest &test);
         void EraseFinished();
+        // the fetching tests are dropped without a status, for when the server stops
+        void DropFetching();
 
         // only reads the test and the storage, it can run on another thread
         void Prepare(const ScheduledTest &test, std::stop_token stop) const;

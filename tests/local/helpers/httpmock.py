@@ -23,6 +23,7 @@ class _Handler(socketserver.StreamRequestHandler):
             target = self.read_request()
             if target is None:
                 return
+            self.mock.requests.append(target)
             getattr(self, "do_" + self.mock.mode)(target)
         except OSError:
             pass
@@ -134,6 +135,8 @@ class HttpMock:
         self.size = size
         self.location = location
         self.stopping = False
+        # the target of every request, in the order they came
+        self.requests = []
 
         self.server = _Server(("127.0.0.1", 0), _Handler)
         self.server.mock = self

@@ -142,8 +142,35 @@ class ScgServer:
         self.broker.publish(self.command_topic, payload)
         return mark
 
-    def setup(self, scenario, test_id="t0", seconds_ahead=3600):
-        return self.send(setup_command(scenario, test_id, seconds_ahead))
+    def setup(self, scenario, test_id="t0", seconds_ahead=3600, timeout=30.0):
+        """Returns once the setup is scheduled or refused, with the moment it was sent.
+
+        The tsd is read after the command is handled, so the answer can come long after it.
+        send(setup_command(...)) sends one without waiting.
+        """
+        mark = self.send(setup_command(scenario, test_id, seconds_ahead))
+        self.wait_for_setup(mark, test_id, timeout)
+        return mark
+
+    def wait_for_setup(self, mark, test_id, timeout=30.0):
+        """Waits for the first status of the test or an error naming it, since the mark."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for _, topic, payload in self.broker.since(mark):
+                if topic != self.test_log_topic and topic != self.error_log_topic:
+                    continue
+                try:
+                    body = json.loads(payload)
+                except ValueError:
+                    continue
+                if not isinstance(body, dict):
+                    continue
+                if topic == self.test_log_topic and body.get("test_id") == test_id:
+                    return
+                if "message" in body and body.get("session_id") == test_id:
+                    return
+            time.sleep(0.02)
+        raise AssertionError(f"the setup of test \"{test_id}\" was not answered in {timeout} s\n{self.log}")
 
     def cancel(self, test_id):
         return self.send(cancel_command(test_id))
@@ -171,7 +198,8 @@ class ScgServer:
 
         The server handles commands in order and publishes on one connection, so the
         answer to an earlier command, and anything it logged or published while handling
-        it, is out before the answer to this cancel.
+        it, is out before the answer to this cancel. A setup is the exception, the tsd is
+        read after the command is handled, and setup() waits for that.
         """
         test_id = f"barrier-{next(_counter)}"
         answer = f'unknown test id: "{test_id}"'

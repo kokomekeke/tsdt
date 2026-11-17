@@ -9,7 +9,6 @@
 #include <fstream>
 #include <sstream>
 #include <string>
-
 #include <boost/asio/error.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/address.hpp>
@@ -37,6 +36,10 @@ namespace Sagax::SCG {
             if(ec == net::error::eof) { return "the other side closed the connection"; }
             if(ec == http::error::partial_message) { return "the answer stopped in the middle"; }
             if(ec == http::error::bad_status) { return "the answer does not begin with a status line"; }
+            if(ec == net::error::host_not_found) { return "the name is not known"; }
+            if(ec == net::error::host_not_found_try_again) { return "the name server did not answer"; }
+            if(ec == net::error::no_recovery) { return "the name server failed"; }
+            if(ec == net::error::no_data) { return "the name has no address"; }
             return std::format("error {} of {}", ec.value(), ec.category().name());
         }
 
@@ -171,12 +174,6 @@ namespace Sagax::SCG {
 
         std::string HttpGet(const HttpUrl &url, double timeout_s, std::string &out, std::size_t bodyLimit) {
             beast::error_code ec;
-            // only an address is accepted, a name lookup runs on a boost thread that the timeout
-            // cannot interrupt
-            auto address = net::ip::make_address(url.host, ec);
-            if(ec) {
-                return std::format("the host of an http url has to be an ip address: \"{}\"", url.host);
-            }
             std::string authority = url.port == "80"
                 ? url.host
                 : std::format("{}:{}", url.host, url.port);
@@ -190,6 +187,14 @@ namespace Sagax::SCG {
 
             net::io_context ioc;
             beast::tcp_stream stream(ioc);
+
+            // the lookup blocks this thread in getaddrinfo, an address is returned as it is
+            // without one. the timer starts after it, a lookup ends when the system gives up
+            tcp::resolver resolver(ioc);
+            tcp::resolver::results_type endpoints = resolver.resolve(url.host, url.port, ec);
+            if(ec) {
+                return std::format("could not look up \"{}\": {}", url.host, Reason(ec));
+            }
 
             // the timer covers the connect, the request and the response together. a step
             // that runs past it closes the socket and ends with error::timeout, and a step
@@ -208,7 +213,8 @@ namespace Sagax::SCG {
                 ioc.run();
             };
 
-            stream.async_connect(tcp::endpoint(address, url.portNumber), [&](beast::error_code e) {
+            // the addresses are tried in order until one connects, the error is that of the last
+            stream.async_connect(endpoints, [&](beast::error_code e, const tcp::endpoint &) {
                 ec = e;
             });
             run();

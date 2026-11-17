@@ -461,7 +461,7 @@ namespace Sagax::SCG {
         return res;
     }
 
-    CommandError FetchTsd(const Common::Logger::Handle &lh, const ServerConfig &cfg, const std::string &url, TsdSources &out) {
+    CommandError FetchTsd(const ServerConfig &cfg, const std::string &url, TsdSources &out) {
         TsdSources sources;
 
         SCG_CHECK(Fetch(url, cfg.scenarioFetchTimeout_s, sources.tsdJson));
@@ -485,7 +485,6 @@ namespace Sagax::SCG {
                 continue;
             }
 
-            Common::Logger::Info(lh, "reading the RID of step {}: {}", i, ridUrl);
             std::string json;
             CommandError error = Fetch(ridUrl, cfg.scenarioFetchTimeout_s, json);
             if(error.empty()) {
@@ -503,7 +502,7 @@ namespace Sagax::SCG {
         return {};
     }
 
-    CommandError ValidateTsdSources(const Common::Logger::Handle &lh, const ServerConfig &cfg, const TsdSources &sources) {
+    CommandError ValidateTsdSources(const ServerConfig &cfg, const TsdSources &sources, std::vector<std::string> &warnings) {
         Common::Assert(
             sources.tsd.steps.size() == sources.rids.size(),
             "a rid is missing for a step of the tsd"
@@ -513,12 +512,18 @@ namespace Sagax::SCG {
             if(!sources.rids[i].has_value()) {
                 continue;
             }
-            Common::Logger::Info(lh, "validating the RID of step {}..", i);
-            CommandError error = CheckValidity(lh, ValidateRid(cfg, sources.rids[i].value()), "RID");
-            if(!error.empty()) {
+            ValidationResult res = ValidateRid(cfg, sources.rids[i].value());
+            for(auto &w : res.warnings) {
+                warnings.push_back(std::format("step[{}]: {}", i, w));
+            }
+            if(!res.errors.empty()) {
+                std::string text;
+                for(auto &e : res.errors) {
+                    text += text.empty() ? e : "; " + e;
+                }
                 return std::format(
-                    "step[{}] \"{}\": {}",
-                    i, sources.tsd.steps[i].interference.value_or(""), error
+                    "step[{}] \"{}\": RID validation failed: {}",
+                    i, sources.tsd.steps[i].interference.value_or(""), text
                 );
             }
         }

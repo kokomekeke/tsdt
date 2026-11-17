@@ -120,6 +120,7 @@ namespace Sagax::SCG {
 
         TestStatusMessage::TestStatus ReportedStatus(ScheduledTest::State state) {
             switch(state) {
+                case ScheduledTest::State::fetching:  break;
                 case ScheduledTest::State::pending:   return TestStatusMessage::TestStatus::TEST_INIT;
                 case ScheduledTest::State::preparing: return TestStatusMessage::TestStatus::TEST_PREPARE;
                 case ScheduledTest::State::ready:     return TestStatusMessage::TestStatus::TEST_READY;
@@ -128,12 +129,13 @@ namespace Sagax::SCG {
                 case ScheduledTest::State::done:      return TestStatusMessage::TestStatus::TEST_COMPLETED;
                 case ScheduledTest::State::failed:    return TestStatusMessage::TestStatus::TEST_FAILED;
             }
-            Common::Assert(false, "unhandled test state");
+            Common::Assert(false, "a fetching test has no status");
             return TestStatusMessage::TestStatus::TEST_FAILED;
         }
 
         const char *StateName(ScheduledTest::State state) {
             switch(state) {
+                case ScheduledTest::State::fetching:  return "fetching";
                 case ScheduledTest::State::pending:   return "pending";
                 case ScheduledTest::State::preparing: return "preparing";
                 case ScheduledTest::State::ready:     return "ready";
@@ -195,12 +197,16 @@ namespace Sagax::SCG {
     }
 
     // a test holds the playback from start_ahead before its time until its end. no part
-    // starts its pipeline earlier than that
+    // starts its pipeline earlier than that. a fetching test has no end yet, and a failed one
+    // is only waiting to be erased
     CommandError TestScheduler::CheckOverlap(const ScheduledTest &test) {
         auto startAhead = Seconds(config.startAhead_s);
 
         auto begin = test.time - startAhead;
         for(auto &t : tests) {
+            if(t->state == ScheduledTest::State::fetching || t->state == ScheduledTest::State::failed) {
+                continue;
+            }
             auto otherBegin = t->time - startAhead;
             if(begin < t->end && otherBegin < test.end) {
                 double overlap_s = std::chrono::duration<double>(
@@ -226,7 +232,10 @@ namespace Sagax::SCG {
 
         std::vector<const ScheduledTest *> queue{ &test };
         for(auto &t : tests) {
-            if(t->state == ScheduledTest::State::done || t->state == ScheduledTest::State::failed) {
+            if(t->state == ScheduledTest::State::fetching
+                || t->state == ScheduledTest::State::done
+                || t->state == ScheduledTest::State::failed
+            ) {
                 continue;
             }
             if(t->state == ScheduledTest::State::preparing) {
@@ -326,32 +335,76 @@ namespace Sagax::SCG {
                 return std::format("test id already scheduled: \"{}\"", command.testId);
             }
         }
-        CommandError error = Accept(command);
+        std::chrono::system_clock::time_point time;
+        CommandError error = CheckSetup(command, time);
         if(!error.empty()) {
             onStatus(command.testId, TestStatusMessage::TestStatus::TEST_FAILED, now);
+            return error;
         }
-        return error;
-    }
 
-    CommandError TestScheduler::Accept(const CommandMessage::TestSetup &command) {
-        std::chrono::system_clock::time_point time;
-        SCG_CHECK(CheckSetup(command, time));
-
-        TsdSources sources;
-        SCG_CHECK(FetchTsd(lh, config, command.scenarioUrl, sources));
-        SCG_CHECK(ValidateTsdSources(lh, config, sources));
-
-        std::unique_ptr<ScheduledTest> test;
-        SCG_CHECK(CreateTest(command, time, sources, ScheduledTest::State::pending, test));
-        SCG_CHECK(storage.SaveSources(test->testId, sources));
-        SaveState(*test);
-
-        PublishStatus(*test, now);
-        LogSummary(lh, *test, sources.tsd);
+        auto test = std::make_unique<ScheduledTest>();
+        test->testId = command.testId;
+        test->command = command;
+        test->time = time;
+        test->state = ScheduledTest::State::fetching;
         tests.push_back(std::move(test));
-        Common::Logger::Info(lh, "test scheduled: {}", command.testId);
+        Common::Logger::Info(lh, "reading the tsd of test {}: {}", command.testId, command.scenarioUrl);
         LogTests();
         return {};
+    }
+
+    // the start time is checked again, it can pass while the tsd is read. a fetching test was
+    // never saved and has no status to compare with, so it is failed here instead of through
+    // SetState. a failed test is erased by EraseFinished, which also removes the sources if
+    // they were saved
+    void TestScheduler::SetFetched(
+        ScheduledTest &test,
+        const CommandError &fetchError,
+        const TsdSources &sources,
+        const std::vector<std::string> &warnings
+    ) {
+        Common::Assert(test.state == ScheduledTest::State::fetching, "only a fetching test is fetched");
+        if(test.cancelled) {
+            test.state = ScheduledTest::State::failed;
+            onStatus(test.testId, TestStatusMessage::TestStatus::TEST_FAILED, now);
+            Common::Logger::Info(lh, "test cancelled: {}", test.testId);
+            LogTests();
+            return;
+        }
+
+        for(auto &w : warnings) {
+            Common::Logger::Warn(lh, "test {}: {}", test.testId, w);
+        }
+        CommandError error = fetchError;
+        std::unique_ptr<ScheduledTest> built;
+        if(error.empty()) {
+            error = CheckInFuture(test.command.startTime, test.time, now);
+        }
+        if(error.empty()) {
+            error = CreateTest(test.command, test.time, sources, ScheduledTest::State::pending, built);
+        }
+        if(error.empty()) {
+            error = storage.SaveSources(test.testId, sources);
+        }
+        if(!error.empty()) {
+            test.state = ScheduledTest::State::failed;
+            onError(test.testId, error);
+            onStatus(test.testId, TestStatusMessage::TestStatus::TEST_FAILED, now);
+            LogTests();
+            return;
+        }
+
+        built->authorized = test.authorized;
+        auto it = std::find_if(tests.begin(), tests.end(), [&test](const std::unique_ptr<ScheduledTest> &t) {
+            return t.get() == &test;
+        });
+        *it = std::move(built);
+        ScheduledTest &scheduled = **it;
+        SaveState(scheduled);
+        PublishStatus(scheduled, now);
+        LogSummary(lh, scheduled, sources.tsd);
+        Common::Logger::Info(lh, "test scheduled: {}", scheduled.testId);
+        LogTests();
     }
 
     CommandError TestScheduler::Cancel(const std::string &testId) {
@@ -360,6 +413,11 @@ namespace Sagax::SCG {
         });
         if(it == tests.end()) {
             return std::format("unknown test id: \"{}\"", testId);
+        }
+        if((*it)->state == ScheduledTest::State::fetching) {
+            (*it)->cancelled = true;
+            Common::Logger::Info(lh, "test {} is cancelled once its tsd is read", testId);
+            return {};
         }
         SetState(**it, ScheduledTest::State::failed, now);
         storage.Remove(testId);
@@ -381,7 +439,9 @@ namespace Sagax::SCG {
             return std::format("test \"{}\" cannot be authorized after its starting time", testId);
         }
         test.authorized = true;
-        SaveState(test);
+        if(test.state != ScheduledTest::State::fetching) {
+            SaveState(test);
+        }
         Common::Logger::Info(lh, "test authorized: {}", testId);
         return {};
     }
@@ -450,7 +510,11 @@ namespace Sagax::SCG {
         if(state == ScheduledTest::State::ready && HasSpoofer(sources.rids)) {
             SCG_CHECK(CheckPreparedGnss(saved.gnss, config));
         }
-        SCG_CHECK(ValidateTsdSources(lh, config, sources));
+        std::vector<std::string> warnings;
+        SCG_CHECK(ValidateTsdSources(config, sources, warnings));
+        for(auto &w : warnings) {
+            Common::Logger::Warn(lh, "test {}: {}", saved.command.testId, w);
+        }
 
         std::unique_ptr<ScheduledTest> test;
         SCG_CHECK(CreateTest(saved.command, time, sources, state, test));
@@ -474,6 +538,27 @@ namespace Sagax::SCG {
     ScheduledTest *TestScheduler::Active() {
         for(auto &t : tests) {
             if(IsActive(t->state)) {
+                return t.get();
+            }
+        }
+        return nullptr;
+    }
+
+    void TestScheduler::DropFetching() {
+        auto isFetching = [](const std::unique_ptr<ScheduledTest> &t) {
+            return t->state == ScheduledTest::State::fetching;
+        };
+        for(auto &t : tests) {
+            if(isFetching(t)) {
+                Common::Logger::Warn(lh, "test {} is dropped, its tsd was still being read", t->testId);
+            }
+        }
+        std::erase_if(tests, isFetching);
+    }
+
+    ScheduledTest *TestScheduler::DueForFetch() {
+        for(auto &t : tests) {
+            if(t->state == ScheduledTest::State::fetching) {
                 return t.get();
             }
         }
