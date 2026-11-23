@@ -7,8 +7,10 @@ They are both here because they share the underlying engine.
 |---|---|
 | `scg` | records, plays back or streams a scenario described by a scenario json |
 | `scgserver` | MQTT server, reads commands, prepares and plays tests, publishes status |
-| `scgcommander` | console client that sends those commands through a broker |
 | `scglint` | parses and validates scenario, config, rid and tsd json, without hardware |
+
+`tools/scgcommander` is a python terminal client that sends commands to `scgserver` through
+the broker, see [tools/README.md](tools/README.md).
 
 ## Building
 

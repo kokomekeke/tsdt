@@ -1,9 +1,9 @@
 # RUNNING SCGSERVER
 
 `scgserver <config>` connects to the broker its config names, reads commands from the
-command topic and publishes what it is doing. `scgcommander <config>` takes the same
-config, so it reaches the same broker and topics, and sends the commands typed at its
-prompt.
+command topic and publishes what it is doing. `python tools/scgcommander <config>` takes
+the same config, so it reaches the same broker and topics, and sends the commands made in
+its window. [tools/README.md](../../tools/README.md) describes it.
 
 Three things have to run: a broker, the server, and the commander.
 
@@ -66,30 +66,22 @@ cd build-sidekiq
 ./scgserver ../assets/config/sisi-stage-mock.json
 
 # terminal 2, the commander
-cd build-sidekiq
-./scgcommander ../assets/config/sisi-stage-mock.json
-> testsetup file:///tmp/tsd.json 2026-09-21T16:10:00+02:00 1
-> teststart 1
+python tools/scgcommander assets/config/sisi-stage-mock.json
 ~~~
+
+In the command panel pick `TEST_SETUP`, fill `file:///tmp/tsd.json`, a start time such as
+`+2m` and a test id, and send it. Then send `TEST_START` with the same test id before the
+countdown in the tests panel runs out.
 
 `sisi-stage-mock.json` sets `mock_radios`, so nothing is transmitted and no hardware is
 needed, and every radio of a rid is reported with a warning. `sisi-stage-live.json` is the
 same configuration driving the radios.
 
-## Commander commands
+## Commander
 
-| command | what it sends |
-|---|---|
-| `testsetup <tsd_url> <time> <test_id>` | TEST_SETUP |
-| `teststart <test_id>` | TEST_START |
-| `testcancel <test_id>` | TEST_CANCEL |
-| `intstop` | INT_STOP |
-| `intstart`, `testupdate`, `testend` | the commands the server reads and ignores |
-| `help` | the same list |
-| `quit`, `exit` | leaves |
-
-The commander subscribes to the test and error topics as well, so the answers to what it
-sends arrive in its own output. [mqtt-protocol.md](mqtt-protocol.md) has the messages.
+The commander sends every command of [mqtt-protocol.md](mqtt-protocol.md). It subscribes
+to the signal, test and error topics, so the answers to what it sends arrive in its own
+window.
 
 ## What happens to a test
 

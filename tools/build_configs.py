@@ -48,7 +48,6 @@ configs = [
         "files": [
             "scg.exe",
             "scgserver.exe",
-            "scgcommander.exe",
             "scglint.exe",
             "uhd.dll",
             "libusb-1.0.dll",
@@ -87,8 +86,6 @@ configs = [
             "scg.pdb",
             "scgserver.exe",
             "scgserver.pdb",
-            "scgcommander.exe",
-            "scgcommander.pdb",
             "scglint.exe",
             "scglint.pdb",
             "uhd.dll",
@@ -126,7 +123,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     },
@@ -152,7 +148,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     },
@@ -181,7 +176,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     },
@@ -208,7 +202,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     },
@@ -238,7 +231,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     },
@@ -265,7 +257,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     },
@@ -289,7 +280,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     },
@@ -313,7 +303,6 @@ configs = [
         "files": [
             "scg",
             "scgserver",
-            "scgcommander",
             "scglint",
         ],
     }

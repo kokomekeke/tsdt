@@ -1,0 +1,103 @@
+#top {
+    height: 1fr;
+}
+
+#log, #signal, #tests, #editor {
+    border: ascii $foreground 30%;
+    border-title-color: $foreground 70%;
+}
+
+/* neighbouring panels share one line. a panel keeps its top edge, which holds its title,
+   and drops the edge that the panel below or to the right of it already draws */
+#signal, #tests, #log {
+    border-bottom: none;
+}
+
+#signal, #tests {
+    border-right: none;
+}
+
+/* the width of the status column is set by the app from the test table, the log gets what
+   is left */
+#status {
+    width: 60;
+}
+
+#log {
+    width: 1fr;
+    min-width: 10;
+}
+
+#signal {
+    height: 5;
+    padding: 0 1;
+}
+
+#tests {
+    height: 1fr;
+}
+
+#editor {
+    height: auto;
+    padding: 0 1;
+}
+
+#editor-row {
+    height: 1;
+}
+
+#editor-row > * {
+    margin-right: 1;
+}
+
+#command {
+    width: 16;
+}
+
+#field-scenario_url {
+    width: 2fr;
+}
+
+#field-start_time {
+    width: 2fr;
+}
+
+#field-test_id {
+    width: 1fr;
+}
+
+FilePicker {
+    align: center middle;
+}
+
+#picker {
+    width: 80%;
+    height: 80%;
+    border: ascii $foreground 30%;
+    border-title-color: $foreground 70%;
+    background: $surface;
+    padding: 0 1;
+}
+
+#picker-dir {
+    margin-bottom: 1;
+}
+
+#picker-list {
+    height: 1fr;
+    max-height: 100%;
+}
+
+#picker-hint {
+    height: 1;
+    color: $foreground 60%;
+}
+
+#send {
+    min-width: 6;
+    margin-right: 0;
+}
+
+#preview {
+    height: auto;
+}

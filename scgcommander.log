@@ -1,0 +1,6 @@
+2026-11-23T15:14:24.177 command topic: cmd/tms
+2026-11-23T15:14:24.177 signal log topic: tm/sg
+2026-11-23T15:14:24.177 test log topic: tm/sg/test
+2026-11-23T15:14:24.177 error log topic: tm/log
+2026-11-23T15:14:24.179 connecting to 127.0.0.1:1883
+2026-11-23T15:14:56.099 not sent, no connection: {"command": "TEST_SETUP", "extras": {"scenario_url": "file:///C:/sgx/scg/assets/tsd/l1-jamming-hadipari.json", "start_time": "2026-11-23T15:17:56+01:00", "test_id": "1"}}

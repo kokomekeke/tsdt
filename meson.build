@@ -257,26 +257,6 @@ if buildScgServer
         cpp_args: cpp_args + ssg_defines + scg_defines,
         link_args: link_args,
     )
-    executable(
-        'scgcommander',
-        sources: [
-            'src/SCG/Sisi/main_scgcommander.cpp',
-            'src/SCG/Sisi/Commander.cpp',
-            'src/SCG/Sisi/MqttClient.cpp',
-        ],
-        include_directories: [ 'src/' ],
-        dependencies: [
-            commonLibDep,
-            jsonLibDep,
-            coreLibDep,
-            pipeline3LibDep,
-            ssgLibDep,
-            scgLibDep,
-            mosquittoDep
-        ],
-        cpp_args: cpp_args + ssg_defines + scg_defines,
-        link_args: link_args,
-    )
 endif
 
 # Make exe available on path, for easier access from build dir

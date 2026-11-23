@@ -59,6 +59,36 @@ docker compose up
 Anonymous, on 1883, no TLS. `mosquitto_pub -t test/topic -m "hello world"` is enough to
 see that it is up.
 
+## scgcommander
+
+A terminal client for `scgserver`, written with textual and paho-mqtt. It takes the config
+of the server, so it reaches the same broker and topics.
+
+~~~bash
+pip install -r tools/scgcommander/requirements.txt
+python tools/scgcommander assets/config/sisi-stage-mock.json
+~~~
+
+The window has four panels:
+
+- log: the commands sent, the test statuses, the session log of the error topic, and a
+  line when the signal status changes. The same lines, with every mqtt message, go to
+  `scgcommander.log` in the working directory.
+- signal status: the last status, when it was sent and received. It is marked stale after
+  two `status_update_period_s` without one.
+- tests: every test set up from here or seen on the test topic. A test set up from here
+  shows its start time and a countdown to it.
+- command: any command of the protocol, with a field for each of its extras and the json
+  that will be sent. `start_time` takes an ISO 8601 time with an offset, or `+90s`, `+5m`,
+  `+1h` from the moment of sending. Enter in a field or ctrl+s sends. ctrl+o in the
+  `scenario_url` field picks the tsd from the disk and fills `scenario_url` with its `file://` url, which only
+  holds when the server runs on the same machine.
+
+ctrl+q quits, ctrl+l clears the log panel.
+
+The json of the messages is written in `messages.py` by hand. The server has its own in
+`src/SCG/Json/Rid.cpp`, and nothing checks that the two agree.
+
 ## mqtt client mocker
 
 `mqtt_client_mocker` is a python client that sends and reads the messages of the
