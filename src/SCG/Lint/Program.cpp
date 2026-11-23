@@ -132,7 +132,7 @@ namespace Sagax::SCG::Lint {
 
             std::string jsonStr;
             {
-                std::string error = Fetch(ridPath, config.scenarioFetchTimeout_s, jsonStr);
+                std::string error = Fetch(ridPath, config.scenarioFetchTimeout_s, config.tls, jsonStr);
                 if(!error.empty()) {
                     Common::Logger::Error("failed to read the rid:\n{}", error.c_str());
                     return EXIT_ERROR;

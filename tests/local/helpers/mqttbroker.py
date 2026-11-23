@@ -153,14 +153,37 @@ class _Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    # with tls the handshake runs in the thread of the connection. a failed one ends the
+    # connection before the client is counted
+    def get_request(self):
+        sock, address = super().get_request()
+        if self.broker.tls is None:
+            return sock, address
+        return self.broker.tls.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), address
+
+    def finish_request(self, request, client_address):
+        if self.broker.tls is not None:
+            try:
+                request.do_handshake()
+            except OSError:
+                # the alert is out. closing at once while the client still sends resets
+                # the connection on windows, and the client never reads the alert
+                time.sleep(1.0)
+                return
+        super().finish_request(request, client_address)
+
 
 class Broker:
-    """Keeps every message it sees. Port 0 lets the operating system pick the port."""
+    """Keeps every message it sees. Port 0 lets the operating system pick the port.
 
-    def __init__(self, host="127.0.0.1", port=0):
+    With tls, an ssl.SSLContext from helpers.tls, clients connect over tls.
+    """
+
+    def __init__(self, host="127.0.0.1", port=0, tls=None):
         self.lock = threading.Lock()
         self.clients = []
         self.messages = []
+        self.tls = tls
         self.server = _Server((host, port), _Handler)
         self.server.broker = self
         self.host, self.port = self.server.server_address[:2]

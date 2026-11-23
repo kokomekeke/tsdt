@@ -92,13 +92,18 @@ class ScgServer:
         self.log_file = None
         self.process = None
 
-    def start(self, timeout=30.0):
+    def launch(self):
+        """Starts the process and returns at once, for a server that is not meant to get through."""
         self.log_file = open(self.log_path, "w", encoding="utf-8", errors="replace")
         # scgserver opens scgserver.log in the working directory, so it runs in the
         # directory of the test instead of the one the repository sits in
         self.process = self.build.popen(
             "scgserver", [self.config_path], stdout=self.log_file, cwd=self.work_dir
         )
+        return self
+
+    def start(self, timeout=30.0):
+        self.launch()
         if not self.wait_for_log("subscribed to", timeout):
             raise RuntimeError(f"scgserver did not subscribe:\n{self.log}")
         # the client logs the subscription when it queues it, the broker sees it later

@@ -5,6 +5,7 @@
 #include <string>
 #include <functional>
 #include <variant>
+#include "SCG/Utility/Tls.hpp"
 
 namespace Sagax::SCG {
 
@@ -24,6 +25,10 @@ namespace Sagax::SCG {
         struct Configuration {
             std::string host;
             std::int32_t port;
+            // tls 1.3 with the host name checked against the certificate of the broker. it
+            // needs the ca file, the cert and the key are sent when given
+            bool tls;
+            TlsFiles tlsFiles;
             std::int32_t keepAlive_s;
             std::vector<std::string> subscribeTopics;
             // the broker sends a message at the lower of this and the qos it was published at

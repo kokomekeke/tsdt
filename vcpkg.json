@@ -6,6 +6,7 @@
         {
             "name": "mosquitto",
             "version>=": "2.0.22"
-        }
+        },
+        "openssl"
     ]
 }

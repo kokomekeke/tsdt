@@ -6,13 +6,14 @@ Written against Ubuntu. The options these commands pass are in
 There are two builds, one for USRP and one for Sidekiq, because the radio support is
 chosen at configure time.
 
-## 1. mosquitto
+## 1. mosquitto and openssl
 
 ~~~bash
-sudo apt install libmosquitto-dev
+sudo apt install libmosquitto-dev libssl-dev
 ~~~
 
-Or from [mosquitto.org/download](https://mosquitto.org/download/).
+Or mosquitto from [mosquitto.org/download](https://mosquitto.org/download/). openssl is
+what https runs on when a tsd or a rid is read.
 
 ## 2. Intel oneAPI
 

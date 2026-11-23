@@ -24,6 +24,7 @@
 #include "SCG/Sisi/Messages.hpp"
 #include "SCG/Sisi/MqttClient.hpp"
 #include "SCG/Sisi/ServerParameters.hpp"
+#include "SCG/Sisi/TsdTransform.hpp"
 #include "SCG/Json/Rid.hpp"
 #include "SCG/Json/ServerConfig.hpp"
 #include "SCG/Utility/SignalHandler.hpp"
@@ -268,6 +269,13 @@ namespace Sagax::SCG::Commander {
                 Common::Logger::Error("\nfailed to parse config:\n{}", issues.Format());
                 return 1;
             }
+            ValidationResult validation = ValidateConfig(config);
+            for(const std::string &error : validation.errors) {
+                Common::Logger::Error("config: {}", error);
+            }
+            if(!validation.errors.empty()) {
+                return 1;
+            }
         }
 
         // declared before the handler, the callback uses it
@@ -287,6 +295,8 @@ namespace Sagax::SCG::Commander {
         MqttClient::Configuration cfg;
         cfg.host = config.mqtt.brokerHost;
         cfg.port = config.mqtt.brokerPort;
+        cfg.tls = config.mqtt.brokerTls;
+        cfg.tlsFiles = config.tls;
         cfg.keepAlive_s = 60;
         cfg.subscribeTopics = { config.mqtt.signalLogTopic };
         for(const auto &topic : { config.mqtt.testLogTopic, config.mqtt.errorLogTopic }) {

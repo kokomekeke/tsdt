@@ -33,9 +33,9 @@ SERVED = [
 # name, how the location is written, the text the answer must carry
 LOCAL = [
     ("host_is_unknown", "unknown_host", "could not look up"),
-    ("bare_path", "bare", 'has to begin with "file://" or "http://"'),
+    ("bare_path", "bare", 'has to begin with "file://", "http://" or "https://"'),
     ("relative_file_url", "relative", "empty host and an absolute path"),
-    ("unknown_scheme", "ftp", "scheme of a location has to be http or file"),
+    ("unknown_scheme", "ftp", "scheme of a location has to be http, https or file"),
     ("file_url", "file", None),
     ("file_url_missing", "file_missing", "failed to open file"),
 ]

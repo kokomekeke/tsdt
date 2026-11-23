@@ -113,6 +113,18 @@ namespace Sagax::SCG {
             self->OnMessage(msg);
         }
 
+        // mosquitto tells why a connection failed only here, a tls failure comes as the
+        // openssl reason, for example "certificate verify failed"
+        static void OnLog_dispatch(struct mosquitto *, void *userdata, int level, const char *text) {
+            auto *self = static_cast<Impl*>(userdata);
+            if(self == nullptr || text == nullptr) {
+                return;
+            }
+            if(level == MOSQ_LOG_ERR || level == MOSQ_LOG_WARNING) {
+                Common::Logger::Warn(self->lh, "mosquitto: {}", text);
+            }
+        }
+
         void OnMessage(const struct mosquitto_message *msg) {
             if(msg == nullptr || msg->payloadlen < 0) {
                 return;
@@ -286,6 +298,13 @@ namespace Sagax::SCG {
                 Common::Assert(delay >= 0, "MqttClient config reconnectDelays_ms must be >= 0");
             }
             Common::Assert(config_.maxQueueSize > 0, "MqttClient config maxQueueSize must be positive");
+            if(config_.tls) {
+                Common::Assert(config_.tlsFiles.caFile.has_value(), "MqttClient config tls needs a ca file");
+            }
+            Common::Assert(
+                config_.tlsFiles.certFile.has_value() == config_.tlsFiles.keyFile.has_value(),
+                "MqttClient config cert and key files are given together"
+            );
 
             configValid = true;
             config = std::move(config_);
@@ -305,6 +324,29 @@ namespace Sagax::SCG {
                 return;
             }
             mosquitto_message_callback_set(mosq, &Impl::OnMessage_dispatch);
+            mosquitto_log_callback_set(mosq, &Impl::OnLog_dispatch);
+
+            // 1 is SSL_VERIFY_PEER, the certificate of the broker has to check out against
+            // the ca file. the host name check is on unless mosquitto_tls_insecure_set says otherwise
+            if(config.tls) {
+                const TlsFiles &files = config.tlsFiles;
+                int tlsResult = mosquitto_tls_set(
+                    mosq,
+                    files.caFile.value().c_str(),
+                    nullptr,
+                    files.certFile.has_value() ? files.certFile.value().c_str() : nullptr,
+                    files.keyFile.has_value() ? files.keyFile.value().c_str() : nullptr,
+                    nullptr
+                );
+                if(tlsResult == MOSQ_ERR_SUCCESS) {
+                    tlsResult = mosquitto_tls_opts_set(mosq, 1, "tlsv1.3", nullptr);
+                }
+                if(tlsResult != MOSQ_ERR_SUCCESS) {
+                    Common::Logger::Error(lh, "failed to set up tls: {}", mosquitto_strerror(tlsResult));
+                    Cleanup();
+                    return;
+                }
+            }
 
             running.store(true);
             // an exception leaving the thread would end the process, the client stops instead and

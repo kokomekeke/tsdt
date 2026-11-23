@@ -21,6 +21,53 @@ should say so, or something broke.
 it are replaced at run time with the address of the broker in the test process, so the
 values written in the file are never used.
 
+## TLS
+
+`tls/` holds the certificates `test_tls.py` uses. They are made for the tests and trusted
+by nothing else, so the keys are committed. Every one is valid for a hundred years.
+
+| file | what it is |
+|---|---|
+| `ca.crt` | the test authority, the `tls_ca_file` of the tests and what the test servers check a client against |
+| `server.crt`, `server.key` | signed by `ca.crt`, for `localhost` and `127.0.0.1` |
+| `client.crt`, `client.key` | signed by `ca.crt`, the certificate scg sends |
+| `server-wrong-name.crt`, `.key` | signed by `ca.crt`, for `elsewhere.invalid` only, so neither name the tests use fits |
+| `other-server.crt`, `.key` | for `localhost` and `127.0.0.1`, signed by an authority the tests do not trust |
+| `other-client.crt`, `.key` | signed by that same authority |
+
+The keys of the two authorities were thrown away after signing, so a change means making
+all of them again. These are the commands, in bash. On windows git bash needs
+`MSYS_NO_PATHCONV=1`, or it turns `/CN=...` into a path.
+
+~~~bash
+days=36500
+key() { openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1.key"; }
+ca() {
+    key "$1"
+    openssl req -x509 -new -key "$1.key" -out "$1.crt" -days $days -subj "/CN=$2" \
+        -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+}
+sign() {
+    key "$1"
+    openssl req -new -key "$1.key" -out "$1.csr" -subj "/CN=$3"
+    printf "%s\n" "$4" > "$1.ext"
+    openssl x509 -req -in "$1.csr" -CA "$2.crt" -CAkey "$2.key" -CAcreateserial -out "$1.crt" -days $days -extfile "$1.ext"
+    rm "$1.csr" "$1.ext"
+}
+server="extendedKeyUsage=serverAuth
+subjectAltName=DNS:localhost,IP:127.0.0.1"
+client="extendedKeyUsage=clientAuth"
+ca ca "scg test ca"
+ca other-ca "scg other test ca"
+sign server ca localhost "$server"
+sign client ca scg-test "$client"
+sign server-wrong-name ca elsewhere.invalid "extendedKeyUsage=serverAuth
+subjectAltName=DNS:elsewhere.invalid"
+sign other-server other-ca localhost "$server"
+sign other-client other-ca scg-test "$client"
+rm ca.key other-ca.key other-ca.crt *.srl
+~~~
+
 ## Rids
 
 All of them are written against `config.json`.

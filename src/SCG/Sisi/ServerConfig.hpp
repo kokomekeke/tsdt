@@ -3,6 +3,7 @@
 #include <string>
 #include <cstdint>
 #include <vector>
+#include "SCG/Utility/Tls.hpp"
 
 namespace Sagax::SCG {
 
@@ -30,6 +31,7 @@ namespace Sagax::SCG {
         struct Mqtt {
             std::string brokerHost;
             std::int32_t brokerPort;
+            bool brokerTls;
             std::string commandTopic;
             std::string signalLogTopic;
             std::string testLogTopic;
@@ -54,6 +56,7 @@ namespace Sagax::SCG {
         double scenarioFetchTimeout_s; // the whole exchange with the machine the scenario is read from, not each step of it
         std::vector<Radio> radios;
         Mqtt mqtt;
+        TlsFiles tls;
     };
 
 }

@@ -116,6 +116,8 @@ namespace Sagax::SCG::Server {
         MqttClient::Configuration mqttConfig;
         mqttConfig.host = config.mqtt.brokerHost;
         mqttConfig.port = config.mqtt.brokerPort;
+        mqttConfig.tls = config.mqtt.brokerTls;
+        mqttConfig.tlsFiles = config.tls;
         mqttConfig.subscribeTopics = { config.mqtt.commandTopic };
         mqttConfig.subscribeQos = commandQos;
         mqttConfig.keepAlive_s = 60;

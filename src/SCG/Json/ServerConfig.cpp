@@ -38,10 +38,20 @@ namespace Sagax::SCG {
             MqttParser() {
                 AddParam(&ServerConfig::Mqtt::brokerHost, JsonPrimitiveParser<std::string>{}, "broker_host");
                 AddParam(&ServerConfig::Mqtt::brokerPort, JsonPrimitiveParser<std::int32_t>{}, "broker_port");
+                AddParam(&ServerConfig::Mqtt::brokerTls, JsonPrimitiveParser<bool>{}, "broker_tls");
                 AddParam(&ServerConfig::Mqtt::commandTopic, JsonPrimitiveParser<std::string>{}, "command_topic");
                 AddParam(&ServerConfig::Mqtt::signalLogTopic, JsonPrimitiveParser<std::string>{}, "signal_log_topic");
                 AddParam(&ServerConfig::Mqtt::testLogTopic, JsonPrimitiveParser<std::string>{}, "test_log_topic");
                 AddParam(&ServerConfig::Mqtt::errorLogTopic, JsonPrimitiveParser<std::string>{}, "error_log_topic");
+            }
+        };
+
+        // the keys sit in the config object itself, next to the ones of ServerConfig
+        struct TlsFilesParser : public JsonObjectParser<TlsFiles> {
+            TlsFilesParser() {
+                AddParamOpt(&TlsFiles::caFile, JsonPrimitiveParser<std::string>{}, "tls_ca_file");
+                AddParamOpt(&TlsFiles::certFile, JsonPrimitiveParser<std::string>{}, "tls_cert_file");
+                AddParamOpt(&TlsFiles::keyFile, JsonPrimitiveParser<std::string>{}, "tls_key_file");
             }
         };
 
@@ -59,6 +69,7 @@ namespace Sagax::SCG {
                 AddParamDef(&ServerConfig::gnssEphemerisFile, JsonPrimitiveParser<std::string>{}, std::string(""), "gnss_ephemeris_file");
                 auto p0 = AddParam(&ServerConfig::radios, JsonArrayParser<ServerConfig::Radio>{}, "radios");
                 AddParam(&ServerConfig::mqtt, MqttParser{}, "mqtt");
+                AddParamFlat(&ServerConfig::tls, TlsFilesParser{});
 
                 p0->SetItemParser(RadioParser{});
             }

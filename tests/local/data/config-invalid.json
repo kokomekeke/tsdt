@@ -31,6 +31,7 @@
     "mqtt": {
         "broker_host": "",
         "broker_port": 1883,
+        "broker_tls": false,
         "command_topic": "cmd/test",
         "signal_log_topic": "tm/test",
         "test_log_topic": "tm/test/test",

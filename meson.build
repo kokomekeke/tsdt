@@ -97,6 +97,20 @@ else
     beastDeps = [ dependency('boost') ]
 endif
 
+# https in Fetch runs on openssl. on windows it comes from vcpkg like mosquitto, and its dlls
+# are copied next to the executables. a debug build takes them from debug/bin, a release
+# build from bin
+beastDeps += [ dependency('openssl') ]
+if isWindows
+    vcpkgRoots = get_option('cmake_prefix_path')
+    assert(vcpkgRoots.length() == 1, 'cmake_prefix_path has to name the vcpkg_installed/x64-windows directory alone')
+    isDebugBuild = get_option('buildtype') == 'debug'
+    vcpkgBin = vcpkgRoots[0] / (isDebugBuild ? 'debug/bin' : 'bin')
+    foreach name : [ 'libssl-3-x64.dll', 'libcrypto-3-x64.dll' ]
+        fs.copyfile(vcpkgBin / name, name)
+    endforeach
+endif
+
 
 scgLib = static_library(
     'scg_core',
@@ -200,16 +214,10 @@ if buildScgServer
         mosquittoDep = dependency('mosquitto')
 
         # the dlls mosquitto loads come from vcpkg and are copied next to the executables.
-        # cmake_prefix_path names the vcpkg_installed/x64-windows directory. a debug build
-        # links the debug libraries, their dlls are in debug/bin and carry their own names
-        vcpkgRoots = get_option('cmake_prefix_path')
-        assert(vcpkgRoots.length() == 1, 'cmake_prefix_path has to name the vcpkg_installed/x64-windows directory alone')
-        isDebugBuild = get_option('buildtype') == 'debug'
-        vcpkgBin = vcpkgRoots[0] / (isDebugBuild ? 'debug/bin' : 'bin')
+        # a debug build links the debug libraries, their dlls are in debug/bin and carry their
+        # own names. the openssl ones are copied above
         vcpkgDlls = [
             'mosquitto.dll',
-            'libssl-3-x64.dll',
-            'libcrypto-3-x64.dll',
             isDebugBuild ? 'pthreadVC3d.dll' : 'pthreadVC3.dll',
         ]
         foreach name : vcpkgDlls

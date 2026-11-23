@@ -133,6 +133,19 @@ namespace Sagax::SCG {
             res.errors.push_back("scenario_fetch_timeout_s must be positive");
         }
 
+        if(cfg.mqtt.brokerTls && !cfg.tls.caFile.has_value()) {
+            res.errors.push_back("mqtt.broker_tls needs tls_ca_file");
+        }
+        if(cfg.tls.certFile.has_value() != cfg.tls.keyFile.has_value()) {
+            res.errors.push_back("tls_cert_file and tls_key_file are given together or not at all");
+        }
+        else {
+            std::string error = CheckTlsFiles(cfg.tls);
+            if(!error.empty()) {
+                res.errors.push_back(error);
+            }
+        }
+
         std::map<std::string, std::size_t> radioIds;
         for(std::size_t i = 0; i < cfg.radios.size(); ++i) {
             const auto &radio = cfg.radios[i];
@@ -464,7 +477,7 @@ namespace Sagax::SCG {
     CommandError FetchTsd(const ServerConfig &cfg, const std::string &url, TsdSources &out) {
         TsdSources sources;
 
-        SCG_CHECK(Fetch(url, cfg.scenarioFetchTimeout_s, sources.tsdJson));
+        SCG_CHECK(Fetch(url, cfg.scenarioFetchTimeout_s, cfg.tls, sources.tsdJson));
         SCG_CHECK(ReadTsd(sources.tsdJson, sources.tsd));
 
         sources.rids.assign(sources.tsd.steps.size(), std::nullopt);
@@ -486,7 +499,7 @@ namespace Sagax::SCG {
             }
 
             std::string json;
-            CommandError error = Fetch(ridUrl, cfg.scenarioFetchTimeout_s, json);
+            CommandError error = Fetch(ridUrl, cfg.scenarioFetchTimeout_s, cfg.tls, json);
             if(error.empty()) {
                 error = ReadRid(json, sources.rids[i].emplace());
             }

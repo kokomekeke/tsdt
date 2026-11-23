@@ -113,15 +113,38 @@ class _Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    # with tls the handshake runs in the thread of the connection. a failed one is an
+    # OSError there, which ends the connection
+    def get_request(self):
+        sock, address = super().get_request()
+        if self.mock.tls is None:
+            return sock, address
+        return self.mock.tls.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), address
+
+    def finish_request(self, request, client_address):
+        if self.mock.tls is not None:
+            try:
+                request.do_handshake()
+            except OSError:
+                # the alert is out. closing at once while the client still sends resets
+                # the connection on windows, and the client never reads the alert
+                time.sleep(1.0)
+                return
+        super().finish_request(request, client_address)
+
 
 class HttpMock:
-    """One http server in one mode. Use it as a context manager or call start and stop."""
+    """One http server in one mode. Use it as a context manager or call start and stop.
+
+    With tls, an ssl.SSLContext from helpers.tls, it is an https server.
+    """
 
     MODES = ("serve", "stall", "slow", "status", "big", "redirect")
 
     def __init__(
         self, mode="serve", directory=None, seconds=30.0, chunk=16, delay=1.0,
         code=500, reason="Internal Server Error", size=70000000, location="/elsewhere.json",
+        tls=None,
     ):
         if mode not in self.MODES:
             raise ValueError(f"unknown mode: {mode}")
@@ -134,6 +157,7 @@ class HttpMock:
         self.reason = reason
         self.size = size
         self.location = location
+        self.tls = tls
         self.stopping = False
         # the target of every request, in the order they came
         self.requests = []
@@ -147,8 +171,11 @@ class HttpMock:
     def host(self):
         return f"127.0.0.1:{self.port}"
 
-    def url(self, name):
-        return f"http://{self.host}/{name}"
+    def url(self, name, host="127.0.0.1", scheme=None):
+        """scheme is http or https after tls unless it is given."""
+        if scheme is None:
+            scheme = "http" if self.tls is None else "https"
+        return f"{scheme}://{host}:{self.port}/{name}"
 
     def start(self):
         self.thread.start()

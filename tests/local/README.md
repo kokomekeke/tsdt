@@ -20,6 +20,7 @@ On linux the same line with the directory that build sits in.
 | `test_fetch.py` | every way reading a tsd and the rid of a step can go, over mqtt and through `scglint` |
 | `test_lint.py` | `scglint`, against the files in `data` and the tsds the tests write |
 | `test_assets.py` | the json files in `assets`, a check on the data rather than on the code |
+| `test_tls.py` | tls to the broker and to https locations: the certificate of the server, the name it is reached by, the certificate of the client, the handshake timeout and the tls files in the config |
 | `test_setup_fetch.py` | reading the tsd of a setup: commands handled meanwhile, one setup at a time, cancelling and refusing setups that wait for it |
 | `test_commands.py` | commands the server has to refuse, the ones it only accepts, cancelling and TEST_START |
 | `test_stop.py` | INT_STOP, which ends the transmission, and the authorization of the playback |
@@ -35,13 +36,14 @@ On linux the same line with the directory that build sits in.
 | helper | what it is |
 |---|---|
 | `helpers/binaries.py` | finds the programs and the environment `meson devenv` sets up |
-| `helpers/mqttbroker.py` | a small MQTT 3.1.1 broker that runs in the test process |
-| `helpers/httpmock.py` | an http server that answers badly on purpose |
+| `helpers/mqttbroker.py` | a small MQTT 3.1.1 broker that runs in the test process, over tls when it is given a context |
+| `helpers/httpmock.py` | an http server that answers badly on purpose, over tls when it is given a context |
+| `helpers/tls.py` | the tls contexts of the broker and the http mock, and the tls keys of a config |
 | `helpers/rid.py` | writes short rid files so recordings cost nothing |
 | `helpers/tsd.py` | writes the tsd that names those rids, which is what a command points at |
 | `helpers/server.py` | runs one `scgserver` with a config of its own |
 | `helpers/wavio.py` | reads the wav files a recording is written to |
-| `data/` | json files written to make the programs say one particular thing, see `data/README.md` |
+| `data/` | json files written to make the programs say one particular thing, and the test certificates, see `data/README.md` |
 
 ## Two kinds of json
 

@@ -81,13 +81,16 @@ def rid_duration():
 
 @pytest.fixture
 def server(build, broker, tmp_path):
-    """Starts scgserver processes and stops them at the end of the test."""
+    """Starts scgserver processes and stops them at the end of the test.
+
+    on_broker names another broker than the one of the session, a tls one for example.
+    """
     started = []
 
-    def make(**options):
-        instance = ScgServer(build, broker, tmp_path, **options).start()
+    def make(on_broker=None, **options):
+        instance = ScgServer(build, on_broker or broker, tmp_path, **options)
         started.append(instance)
-        return instance
+        return instance.start()
 
     yield make
     for instance in started:
