@@ -120,6 +120,7 @@ namespace Sagax::SCG {
             params.nThreads = nThreads;
             // the samples are pulled with Read, the engine writes nothing itself
             params.writeBin = false;
+            params.noise = false;
             return params;
         }
 
