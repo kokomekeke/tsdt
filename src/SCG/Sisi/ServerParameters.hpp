@@ -18,7 +18,10 @@ namespace Sagax::SCG {
     inline constexpr double radioTemperatureLogChange_celsius = 3.0;
 
     // the radio outputs check their stream stats this often and log them if they changed
-    inline constexpr std::chrono::milliseconds radioLogInterval{5000};
+    inline constexpr std::chrono::milliseconds radioLogInterval{2000};
+
+    // how many log files the server keeps in logs/, counting the one of the current run
+    inline constexpr int logFilesKept = 100;
 
     // a difference this large between how far the system clock and the steady clock moved
     // is logged as a jump of the system clock

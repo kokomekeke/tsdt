@@ -23,8 +23,8 @@ namespace Sagax::SCG {
     // been read below its lower temperature. a radio read at or above its lower temperature
     // after a read below it gets a warning, taken with TakeWarnings. a failed read keeps the
     // state of the radio
-    // the temperatures read are logged about every radioTemperatureLogInterval, the ones that
-    // changed by radioTemperatureLogChange_celsius since they were logged
+    // about every radioTemperatureLogInterval, if a radio read has changed by
+    // radioTemperatureLogChange_celsius since it was logged, every temperature read is logged
     // a radio without a device (mock_radios) only logs its updates and is never hot
     // mtx guards the radios and the updates and is held while a device is called, so once
     // SetGainUpdates has returned no update of the list before it is being set

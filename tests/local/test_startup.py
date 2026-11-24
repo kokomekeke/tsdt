@@ -8,8 +8,8 @@ from helpers.binaries import ROOT
 DATA = ROOT / "tests" / "local" / "data"
 
 
-# scgserver opens scgserver.log in the working directory, so everything here runs in the
-# directory of the test and not in the one the repository sits in
+# scgserver writes its log files to logs/ in the working directory, so everything here
+# runs in the directory of the test and not in the one the repository sits in
 
 
 @pytest.mark.parametrize("program", ["scgserver", "scglint"])

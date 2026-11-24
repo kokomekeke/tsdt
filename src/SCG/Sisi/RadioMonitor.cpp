@@ -181,7 +181,9 @@ namespace Sagax::SCG {
             return entry.second.hot;
         };
         bool wasReady = std::none_of(radios.begin(), radios.end(), isHot);
-        std::string logged;
+        std::vector<Radio *> read;
+        std::string readings;
+        bool changed = false;
         for(auto &[id, radio] : radios) {
             std::optional<double> temperature_celsius;
 #ifdef HAVE_USRP
@@ -212,9 +214,10 @@ namespace Sagax::SCG {
                 continue;
             }
             radio.temperature_celsius = temperature_celsius.value();
-            if(log && (!radio.loggedTemperature_celsius.has_value() || std::abs(radio.temperature_celsius - radio.loggedTemperature_celsius.value()) >= radioTemperatureLogChange_celsius)) {
-                radio.loggedTemperature_celsius = radio.temperature_celsius;
-                logged += std::format("{}{} at {:.1f}C", logged.empty() ? "" : ", ", id, radio.temperature_celsius);
+            read.push_back(&radio);
+            readings += std::format("{}{} at {:.1f}C", readings.empty() ? "" : ", ", id, radio.temperature_celsius);
+            if(!radio.loggedTemperature_celsius.has_value() || std::abs(radio.temperature_celsius - radio.loggedTemperature_celsius.value()) >= radioTemperatureLogChange_celsius) {
+                changed = true;
             }
             if(!radio.warm && radio.temperature_celsius >= radio.lowerTemperature_celsius) {
                 radio.warm = true;
@@ -236,8 +239,11 @@ namespace Sagax::SCG {
                 Common::Logger::Info(lh, "radio {} is at {:.1f}C, below {:.1f}C", id, radio.temperature_celsius, radio.lowerTemperature_celsius);
             }
         }
-        if(!logged.empty()) {
-            Common::Logger::Info(lh, "temperatures: {}", logged);
+        if(log && changed) {
+            for(Radio *radio : read) {
+                radio->loggedTemperature_celsius = radio->temperature_celsius;
+            }
+            Common::Logger::Info(lh, "temperatures: {}", readings);
         }
         return wasReady && std::any_of(radios.begin(), radios.end(), isHot);
     }

@@ -95,8 +95,8 @@ class ScgServer:
     def launch(self):
         """Starts the process and returns at once, for a server that is not meant to get through."""
         self.log_file = open(self.log_path, "w", encoding="utf-8", errors="replace")
-        # scgserver opens scgserver.log in the working directory, so it runs in the
-        # directory of the test instead of the one the repository sits in
+        # scgserver writes its log files to logs/ in the working directory, so it runs in
+        # the directory of the test instead of the one the repository sits in
         self.process = self.build.popen(
             "scgserver", [self.config_path], stdout=self.log_file, cwd=self.work_dir
         )

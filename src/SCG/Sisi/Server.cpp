@@ -18,7 +18,10 @@
 #include <set>
 #include <future>
 #include <stop_token>
+#include <regex>
+#include <format>
 #include "Common/Logger.hpp"
+#include "Common/WorkDir.hpp"
 #include "Common/Defer.hpp"
 #include "Common/ThreadPool.hpp"
 #include "SCG/Scenario/ScenarioPipeline.hpp"
@@ -762,17 +765,43 @@ namespace Sagax::SCG::Server {
     }
 
     int Server::Main(Parameters params) {
-        Common::StdLogStream logStream(std::cerr, Common::Logger::Level::Trace, Common::StdLogStream::TagOptions{
+        Common::StdLogStream logStream(std::cerr, Common::Logger::Level::Debug, Common::StdLogStream::TagOptions{
             .colors = true,
+            .thread = false,
             .file = false,
-            .function = false
+            .function = false,
+            .date = false
         });
         Common::Logger::AddStream(&logStream);
         Common::Defer disposeLogger([&](){
             Common::Logger::RemoveStream(&logStream);
         });
 
-        std::ofstream logFile("scgserver.log", std::ios::trunc);
+        // each startup logs to logs/<utc time>.txt in the working directory. the oldest files
+        // with such names are deleted first so that at most logFilesKept remain
+        std::filesystem::path logDir = "logs";
+        std::error_code fsError;
+        std::filesystem::create_directories(logDir, fsError);
+        if(fsError) {
+            Common::Logger::Warn(lh, "could not create {}: {}", logDir.string(), fsError.message());
+        }
+        std::vector<std::filesystem::path> oldLogs;
+        const std::regex logNamePattern(R"(\d{8}_\d{6}\.txt)");
+        for(const auto &entry : std::filesystem::directory_iterator(logDir, fsError)) {
+            if(entry.is_regular_file() && std::regex_match(entry.path().filename().string(), logNamePattern)) {
+                oldLogs.push_back(entry.path());
+            }
+        }
+        std::sort(oldLogs.begin(), oldLogs.end());
+        for(int i = 0; i + logFilesKept <= int(oldLogs.size()); ++i) {
+            if(!std::filesystem::remove(oldLogs[i], fsError)) {
+                Common::Logger::Warn(lh, "could not delete {}: {}", oldLogs[i].string(), fsError.message());
+            }
+        }
+
+        auto startTime = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        std::filesystem::path logPath = logDir / std::format("{:%Y%m%d_%H%M%S}.txt", startTime);
+        std::ofstream logFile(logPath, std::ios::trunc);
         Common::StdLogStream fileLogStream(logFile, Common::Logger::Level::Trace, Common::StdLogStream::TagOptions{
             .colors = false,
             .file = true,
@@ -787,7 +816,20 @@ namespace Sagax::SCG::Server {
             }
         });
         if(!logFile.is_open()) {
-            Common::Logger::Warn(lh, "could not open scgserver.log, logging to the console only");
+            Common::Logger::Warn(lh, "could not open {}, logging to the console only", logPath.string());
+        }
+
+        // build-info.json is next to the exe in a build directory, and next to bin/ in a package
+        std::filesystem::path exeDir = Common::GetInitialWorkingDirectory().parent_path();
+        for(const std::filesystem::path &infoPath : { exeDir / "build-info.json", exeDir.parent_path() / "build-info.json" }) {
+            std::ifstream infoFile(infoPath);
+            if(!infoFile.is_open()) {
+                continue;
+            }
+            std::stringstream info;
+            info << infoFile.rdbuf();
+            Common::Logger::Trace(lh, "build info from {}:\n{}", infoPath.string(), info.str());
+            break;
         }
 
         // has to exist before any thread starts, on linux a thread inherits the signal mask
