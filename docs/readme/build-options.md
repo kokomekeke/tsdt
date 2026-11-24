@@ -10,6 +10,7 @@ name. `meson configure <build dir>` lists the current value of every one of them
 | `build_scg` | true | build `scg`, the command line tool |
 | `build_scgserver` | true | build `scgserver` |
 | `build_scg_lint` | true | build `scglint`, the hardware free json validator |
+| `build_scg_bench` | true | build `scgbench`, which times the signal generation of the pipeline |
 | `have_ssp` | true | build with the ssp gnss engine. Without it a rid with a gnss spoofer is refused unless `mock_gnss` is set in the config, and `scg` asserts on a `GnssSpoofing` signal |
 | `devenv_paths` | empty | directories `meson devenv` puts on `PATH` |
 

@@ -57,6 +57,7 @@ endif
 buildScg = get_option('build_scg')
 buildScgServer = get_option('build_scgserver')
 buildScgLint = get_option('build_scg_lint')
+buildScgBench = get_option('build_scg_bench')
 
 
 ssgSub = subproject('SSG', default_options: ['build_tests=false'])
@@ -194,6 +195,26 @@ if buildScgLint
         sources: [
             'src/SCG/Lint/main_scglint.cpp',
             'src/SCG/Lint/Program.cpp',
+        ],
+        include_directories: [ 'src/' ],
+        dependencies: [
+            commonLibDep,
+            jsonLibDep,
+            coreLibDep,
+            pipeline3LibDep,
+            ssgLibDep,
+            scgLibDep
+        ],
+        cpp_args: cpp_args + ssg_defines + scg_defines,
+        link_args: link_args,
+    )
+endif
+
+if buildScgBench
+    executable(
+        'scgbench',
+        sources: [
+            'src/SCG/Bench/main_scgbench.cpp',
         ],
         include_directories: [ 'src/' ],
         dependencies: [

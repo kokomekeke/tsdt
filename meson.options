@@ -27,6 +27,13 @@ option(
 )
 
 option(
+    'build_scg_bench',
+    type: 'boolean',
+    value: true,
+    description: 'Build scgbench.exe, which times the signal generation'
+)
+
+option(
     'have_ssp',
     type: 'boolean',
     value: true,
