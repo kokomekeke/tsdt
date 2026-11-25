@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <random>
 #include <vector>
@@ -62,7 +63,7 @@ namespace Sagax::SCG {
     // the white noise has the density psd over the whole rate, the filter passes the band of
     // width span at a gain of 1, so the band has the density psd and the power psd * span
     struct NoiseGenerator::Impl {
-        static constexpr std::size_t nFft = std::size_t(1) << 17;
+        static constexpr std::size_t nFft = std::size_t(1) << 15;
         static constexpr std::size_t nHop = nFft / 2;
         static constexpr std::size_t nHold = nFft - nHop;
         static constexpr double stopbandAttenuationDb = 80.0;
@@ -70,6 +71,10 @@ namespace Sagax::SCG {
         unsigned int seed;
         std::mt19937 gen;
         std::vector<SCGSampleBase> normals; // pre generated random number buffer
+        std::size_t mask; // normals.size() - 1
+        // where the real and the imaginary parts are in normals
+        std::size_t iReal;
+        std::size_t iImag;
         SSG::Math::Fft<SCGSample> fft;
         // spectrum of the filter, times nFft * nFft. Fft divides by nFft, so a forward transform
         // of the block, this and the inverse through the conjugate give the convolution unscaled
@@ -82,11 +87,15 @@ namespace Sagax::SCG {
     };
 
     namespace {
+        // the real and the imaginary parts walk normals, each with a random odd stride drawn per call
         void FillWhite(NoiseGenerator::Impl &impl, double sigma, std::span<SCGSample> buf) {
+            std::size_t strideReal = std::size_t(impl.gen()) | 1;
+            std::size_t strideImag = std::size_t(impl.gen()) | 1;
+            auto scale = SCGSampleBase(sigma);
             for(auto &s : buf) {
-                auto z0 = SCGSampleBase(impl.normals[impl.gen() % impl.normals.size()] * sigma);
-                auto z1 = SCGSampleBase(impl.normals[impl.gen() % impl.normals.size()] * sigma);
-                s = SCGSample{ z0, z1 };
+                impl.iReal = (impl.iReal + strideReal) & impl.mask;
+                impl.iImag = (impl.iImag + strideImag) & impl.mask;
+                s = SCGSample{ impl.normals[impl.iReal] * scale, impl.normals[impl.iImag] * scale };
             }
         }
     }
@@ -99,9 +108,11 @@ namespace Sagax::SCG {
     void NoiseGenerator::Setup(double span_, double psd_, std::size_t bufSize, unsigned int seed_) {
         span = span_;
         psd = psd_;
+        Common::Assert(std::has_single_bit(bufSize), "the noise buffer size must be a power of 2");
         impl->seed = seed_;
         impl->gen.seed(seed_);
         impl->normals.resize(bufSize);
+        impl->mask = bufSize - 1;
 
         std::normal_distribution<SCGSampleBase> dist(SCGSampleBase(0.0), SCGSampleBase(1.0));
         for(std::size_t i = 0; i < bufSize; ++i) {
@@ -147,6 +158,8 @@ namespace Sagax::SCG {
 
     void NoiseGenerator::Start() {
         impl->gen.seed(impl->seed); // do this for every run so that we always generate the same output
+        impl->iReal = 0;
+        impl->iImag = 0;
         // the samples held before the first block are noise too, so the output starts at its full level
         FillWhite(*impl, std::sqrt(psd * sampleRate / 2.0), std::span(impl->block).first(Impl::nHold));
         impl->iFiltered = Impl::nFft;

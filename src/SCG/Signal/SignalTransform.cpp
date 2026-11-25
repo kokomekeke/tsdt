@@ -30,7 +30,7 @@ namespace Sagax::SCG {
         }
         if(auto *s = std::get_if<SignalVariant::Noise>(&v.variant)) {
             auto p = std::make_unique<NoiseGenerator>();
-            p->Setup(s->span, 1e-5, 1<<15, 8);
+            p->Setup(s->span, 1e-5, 1<<14, 8);
             basePtr = std::move(p);
         }
         if([[maybe_unused]] auto *s = std::get_if<SignalVariant::Tone>(&v.variant)) {
