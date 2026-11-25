@@ -2,5 +2,5 @@
 ; url = git@10.1.1.50:SAGAX/ssp.git
 ; http is needed for CI
 url = http://10.1.1.50:3000/SAGAX/ssp.git
-revision = b06d93620942aace0ca700f549f6bd53638f0701
+revision = 5583fe691313711c117eca74f35c6286c9e141d8
 depth = 1

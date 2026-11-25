@@ -175,6 +175,7 @@ namespace Sagax::SCG {
 
         std::vector<Packet> packets;
         std::int32_t nPackets = 0;
+        std::int32_t nCpuThreads = 0;
 
         // used by Clock
         std::uint64_t maxRate;
@@ -261,7 +262,7 @@ namespace Sagax::SCG {
                         auto gen = std::make_unique<IQFileGenerator>();
                         gen->fileName = file;
                         gen->loop = false;
-                        gen->Init();
+                        gen->Init(nPackets, nCpuThreads);
                         outputStates[io]->recordings.push_back(std::move(gen));
                     }
                 }
@@ -270,7 +271,7 @@ namespace Sagax::SCG {
             std::vector<std::pair<Common::Ratio, std::size_t>> warmups;
             for(std::size_t ie = 0; ie < layout.events.size(); ++ie) {
                 auto &e = layout.events[ie];
-                e.generator->Init();
+                e.generator->Init(nPackets, nCpuThreads);
                 eventStates[ie].initialized = true;
 
                 std::uint64_t rateOut = ToMillihertz(layout.outputs[e.iOutput].sampleRate);
@@ -519,7 +520,7 @@ namespace Sagax::SCG {
             }
         }
 
-        void Generate(TaskContext &ctx, std::size_t il) {
+        void GenerateSequential(TaskContext &ctx, std::size_t il) {
             LinePacket &lp = PacketOf(ctx).lines[il];
             bool startHere = layout.lines[il].workType == SignalGenerator::WorkType::cpu;
             for(auto &s : lp.segments) {
@@ -531,11 +532,21 @@ namespace Sagax::SCG {
                     gen.Start();
                     eventStates[std::size_t(s.iEvent)].started = true;
                 }
-                gen.Generate(std::span(lp.in).subspan(s.inOffset, s.nIn));
+                gen.GenerateSequential(ctx.seq, std::span(lp.in).subspan(s.inOffset, s.nIn));
                 if(s.last) {
                     gen.Stop();
                     eventStates[std::size_t(s.iEvent)].started = false;
                 }
+            }
+        }
+
+        void GenerateParallel(TaskContext &ctx, std::size_t il) {
+            LinePacket &lp = PacketOf(ctx).lines[il];
+            for(auto &s : lp.segments) {
+                if(s.iEvent < 0) {
+                    continue;
+                }
+                GeneratorOf(s.iEvent).GenerateParallel(ctx.seq, ctx.workerId, std::span(lp.in).subspan(s.inOffset, s.nIn));
             }
         }
 
@@ -750,6 +761,7 @@ namespace Sagax::SCG {
         void BuildPlan(Pipeline3::PipelinePlan &plan) {
             ExecutionParams ioParams{ .io = true, .sequential = true };
             ExecutionParams cpuParams{ .io = false, .sequential = true };
+            ExecutionParams parallelParams{ .io = false, .sequential = false };
 
             std::int32_t clock = Pipeline3::AddStage(plan, cpuParams, {}, [this](TaskContext &ctx) { Clock(ctx); });
 
@@ -766,7 +778,8 @@ namespace Sagax::SCG {
                     if(layout.lines[il].workType == SignalGenerator::WorkType::io) {
                         prev = Pipeline3::AddStage(plan, ioParams, { prev }, [this, il](TaskContext &ctx) { Read(ctx, il); });
                     }
-                    prev = Pipeline3::AddStage(plan, cpuParams, { prev }, [this, il](TaskContext &ctx) { Generate(ctx, il); });
+                    prev = Pipeline3::AddStage(plan, cpuParams, { prev }, [this, il](TaskContext &ctx) { GenerateSequential(ctx, il); });
+                    prev = Pipeline3::AddStage(plan, parallelParams, { prev }, [this, il](TaskContext &ctx) { GenerateParallel(ctx, il); });
                     prev = Pipeline3::AddStage(plan, cpuParams, { prev }, [this, il](TaskContext &ctx) { Resample(ctx, il); });
                     prev = Pipeline3::AddStage(plan, cpuParams, { prev }, [this, il](TaskContext &ctx) { Tune(ctx, il); });
                     tunes.push_back(prev);
@@ -820,6 +833,7 @@ namespace Sagax::SCG {
         Pipeline3::PipelinePlan plan;
         impl->BuildPlan(plan);
         impl->nPackets = std::max(std::int32_t(16), 2 * nCpuThreads);
+        impl->nCpuThreads = nCpuThreads;
         impl->engine.Setup(std::move(plan), threadPool, Pipeline3::PipelineEngine::Params{ nCpuThreads, impl->nPackets });
         impl->isSetup = true;
     }

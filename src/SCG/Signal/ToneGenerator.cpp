@@ -16,7 +16,7 @@ namespace Sagax::SCG {
         return sampleRate;
     }
 
-    void ToneGenerator::Init() {
+    void ToneGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
     }
 
     void ToneGenerator::Dispose() {
@@ -32,7 +32,10 @@ namespace Sagax::SCG {
         Common::Assert(false, "tone generator has no read");
     }
 
-    void ToneGenerator::Generate(std::span<SCGSample> buf) {
+    void ToneGenerator::GenerateSequential([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
+    }
+
+    void ToneGenerator::GenerateParallel([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::int32_t workerId, std::span<SCGSample> buf) {
         std::fill(buf.begin(), buf.end(), SCGSample{ SCGSampleBase(1.0), SCGSampleBase(0.0) });
     }
 

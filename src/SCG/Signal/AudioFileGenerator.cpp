@@ -37,7 +37,7 @@ namespace Sagax::SCG {
         return impl->fileSampleRate;
     }
 
-    void AudioFileGenerator::Init() {
+    void AudioFileGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
         impl->fileSampleRate = ReadFileSampleRate(impl->file, fileName);
     }
 
@@ -73,13 +73,16 @@ namespace Sagax::SCG {
         }
     }
 
-    void AudioFileGenerator::Generate(std::span<SCGSample> buf) {
+    void AudioFileGenerator::GenerateSequential([[maybe_unused]] std::int64_t seq, std::span<SCGSample> buf) {
         impl->signal.resize(buf.size());
         for(std::size_t i = 0; i < buf.size(); ++i) {
             impl->signal[i] = buf[i].real();
         }
         FillZero(buf);
         mod->Process(impl->fileSampleRate, impl->signal, buf);
+    }
+
+    void AudioFileGenerator::GenerateParallel([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::int32_t workerId, [[maybe_unused]] std::span<SCGSample> buf) {
     }
 
 }

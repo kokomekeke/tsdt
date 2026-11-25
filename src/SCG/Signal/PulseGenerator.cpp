@@ -15,7 +15,7 @@ namespace Sagax::SCG {
         return sampleRate;
     }
 
-    void PulseGenerator::Init() {
+    void PulseGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
     }
 
     void PulseGenerator::Dispose() {
@@ -38,12 +38,15 @@ namespace Sagax::SCG {
         Common::Assert(false, "pulse generator has no read");
     }
 
-    void PulseGenerator::Generate(std::span<SCGSample> buf) {
+    void PulseGenerator::GenerateSequential([[maybe_unused]] std::int64_t seq, std::span<SCGSample> buf) {
         waveBuf.assign(buf.size(), SCGSampleBase(0.0));
         gen.Process(sampleRate, waveBuf);
         for(std::size_t i = 0; i < buf.size(); ++i) {
             buf[i] = SCGSample{ waveBuf[i], SCGSampleBase(0.0) };
         }
+    }
+
+    void PulseGenerator::GenerateParallel([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::int32_t workerId, [[maybe_unused]] std::span<SCGSample> buf) {
     }
 
 }

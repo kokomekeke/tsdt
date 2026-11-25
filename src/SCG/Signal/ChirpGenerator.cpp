@@ -15,7 +15,7 @@ namespace Sagax::SCG {
         return sampleRate;
     }
 
-    void ChirpGenerator::Init() {
+    void ChirpGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
     }
 
     void ChirpGenerator::Dispose() {
@@ -41,11 +41,14 @@ namespace Sagax::SCG {
         Common::Assert(false, "chirp generator has no read");
     }
 
-    void ChirpGenerator::Generate(std::span<SCGSample> buf) {
+    void ChirpGenerator::GenerateSequential([[maybe_unused]] std::int64_t seq, std::span<SCGSample> buf) {
         FillZero(buf);
         waveBuf.assign(buf.size(), SCGSampleBase(0.0));
         gen.Process(sampleRate, waveBuf);
         mod.Process(sampleRate, waveBuf, buf);
+    }
+
+    void ChirpGenerator::GenerateParallel([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::int32_t workerId, [[maybe_unused]] std::span<SCGSample> buf) {
     }
 
 }

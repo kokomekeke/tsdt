@@ -130,6 +130,14 @@ namespace Sagax::SCG {
         IfGenEngine engine;
     };
 
+    struct GnssPlan::Impl {
+        IfGenPlan plan;
+    };
+
+    struct GnssScratch::Impl {
+        IfGenScratch scratch;
+    };
+
     void GnssEngine::Open(const SignalVariant::GnssSpoofing &spoofing, double sampleRate_hz, double duration_s, int nThreads) {
         IfGenParams params = BuildParams(spoofing, sampleRate_hz, duration_s, nThreads);
         std::vector<std::string> paramErrors;
@@ -148,6 +156,14 @@ namespace Sagax::SCG {
         return impl->engine.Read(out, n);
     }
 
+    std::size_t GnssEngine::Plan(std::size_t n, GnssPlan &plan) {
+        return impl->engine.Plan(n, plan.impl->plan);
+    }
+
+    void GnssEngine::Synthesize(const GnssPlan &plan, GnssScratch &scratch, SCGSample *out) {
+        impl->engine.Synthesize(plan.impl->plan, scratch.impl->scratch, out);
+    }
+
     void GnssEngine::Close() {
         impl->engine.Close();
     }
@@ -155,6 +171,12 @@ namespace Sagax::SCG {
 #else
 
     struct GnssEngine::Impl {
+    };
+
+    struct GnssPlan::Impl {
+    };
+
+    struct GnssScratch::Impl {
     };
 
     void GnssEngine::Open(
@@ -171,6 +193,15 @@ namespace Sagax::SCG {
         return 0;
     }
 
+    std::size_t GnssEngine::Plan([[maybe_unused]] std::size_t n, [[maybe_unused]] GnssPlan &plan) {
+        Common::Assert(false, "this build has no gnss engine");
+        return 0;
+    }
+
+    void GnssEngine::Synthesize([[maybe_unused]] const GnssPlan &plan, [[maybe_unused]] GnssScratch &scratch, [[maybe_unused]] SCGSample *out) {
+        Common::Assert(false, "this build has no gnss engine");
+    }
+
     void GnssEngine::Close() {
     }
 
@@ -180,5 +211,23 @@ namespace Sagax::SCG {
     }
 
     GnssEngine::~GnssEngine() = default;
+
+    GnssPlan::GnssPlan() : impl(std::make_unique<Impl>()) {
+    }
+
+    GnssPlan::~GnssPlan() = default;
+
+    GnssPlan::GnssPlan(GnssPlan &&other) = default;
+
+    GnssPlan &GnssPlan::operator=(GnssPlan &&other) = default;
+
+    GnssScratch::GnssScratch() : impl(std::make_unique<Impl>()) {
+    }
+
+    GnssScratch::~GnssScratch() = default;
+
+    GnssScratch::GnssScratch(GnssScratch &&other) = default;
+
+    GnssScratch &GnssScratch::operator=(GnssScratch &&other) = default;
 
 }

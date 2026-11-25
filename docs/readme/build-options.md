@@ -18,6 +18,12 @@ With `have_ssp` the engine is fetched by `subprojects/SSP.wrap` from the interna
 server when the build is set up. It spreads its work over threads with OpenMP when the
 compiler has it, and runs single threaded otherwise.
 
+## SSP, the gnss engine subproject
+
+| option | default | what it does |
+|---|---|---|
+| `SSP:avx2` | true | build the engine with AVX2 and FMA. The result only runs on x86-64 cpus that have them. Ignored on other cpus |
+
 ## SSG, the pipeline subproject
 
 | option | default | what it does |

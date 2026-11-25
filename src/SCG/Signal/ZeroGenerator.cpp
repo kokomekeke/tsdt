@@ -15,7 +15,7 @@ namespace Sagax::SCG {
         return sampleRate;
     }
 
-    void ZeroGenerator::Init() {
+    void ZeroGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
     }
 
     void ZeroGenerator::Dispose() {
@@ -31,7 +31,10 @@ namespace Sagax::SCG {
         Common::Assert(false, "zero generator has no read");
     }
 
-    void ZeroGenerator::Generate(std::span<SCGSample> buf) {
+    void ZeroGenerator::GenerateSequential([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
+    }
+
+    void ZeroGenerator::GenerateParallel([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::int32_t workerId, std::span<SCGSample> buf) {
         FillZero(buf);
     }
 

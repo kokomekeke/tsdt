@@ -30,7 +30,7 @@ namespace Sagax::SCG {
         return impl->fileSampleRate;
     }
 
-    void IQFileGenerator::Init() {
+    void IQFileGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
         impl->fileSampleRate = ReadFileSampleRate(impl->file, fileName);
     }
 
@@ -66,7 +66,10 @@ namespace Sagax::SCG {
         FillZero(buf.subspan(n));
     }
 
-    void IQFileGenerator::Generate([[maybe_unused]] std::span<SCGSample> buf) {
+    void IQFileGenerator::GenerateSequential([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
+    }
+
+    void IQFileGenerator::GenerateParallel([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::int32_t workerId, [[maybe_unused]] std::span<SCGSample> buf) {
     }
 
 }
