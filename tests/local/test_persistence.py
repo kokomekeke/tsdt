@@ -17,7 +17,7 @@ DURATION_S = 0.5
 
 
 def with_ephemeris(config):
-    config["gnss_ephemeris_file"] = "ephemeris/none.rnx"
+    config.setdefault("gnss", {})["ephemeris_file"] = "ephemeris/none.rnx"
 
 
 def gnss_settings(prerecord=True, mock=True, ephemeris=""):
@@ -247,7 +247,7 @@ def test_a_test_the_new_config_rejects_is_dropped(server, broker, tmp_path):
     mark = broker.mark()
     restarted = server()
     message, _ = restarted.expect_error(mark)
-    assert '"spoofed"' in message and "gnss_ephemeris_file" in message, message
+    assert '"spoofed"' in message and "gnss.ephemeris_file" in message, message
     assert wait_until(lambda: statuses(restarted, mark, "spoofed") == ["TEST_FAILED"])
     assert not (tmp_path / "recordings" / "spoofed").exists()
 
@@ -255,11 +255,11 @@ def test_a_test_the_new_config_rejects_is_dropped(server, broker, tmp_path):
 @pytest.mark.parametrize(
     "gnss, config_changes, reason",
     [
-        (gnss_settings(prerecord=False), None, "prerecord_gnss was false"),
+        (gnss_settings(prerecord=False), None, "gnss.prerecord was false"),
         (gnss_settings(mock=False), None, "mock_gnss was false"),
         (
             gnss_settings(mock=False, ephemeris="ephemeris/old.rnx"),
-            lambda config: config.update(mock_gnss=False, gnss_ephemeris_file="ephemeris/none.rnx"),
+            lambda config: config.update(mock_gnss=False, gnss={"ephemeris_file": "ephemeris/none.rnx"}),
             '"ephemeris/old.rnx"',
         ),
     ],

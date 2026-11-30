@@ -38,11 +38,6 @@ namespace Sagax::SCG {
     inline constexpr double usrpUpperTemperature_celsius = 90.0;
     inline constexpr double usrpLowerTemperature_celsius = 75.0;
 
-    // the gnss signals get white noise over the whole rate added
-    // 1e-7 is the noise the gnss engine had at 20 mhz
-    inline constexpr bool gnssNoise = false;
-    inline constexpr double gnssNoisePsd = 1e-7;
-
     // mqtt quality of service of the published messages
     inline constexpr std::uint8_t sessionLogQos = 1;
     inline constexpr std::uint8_t testStatusQos = 2;

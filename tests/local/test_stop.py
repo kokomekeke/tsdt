@@ -21,7 +21,7 @@ PLAYING_S = 20.0
 
 
 def with_ephemeris(config):
-    config["gnss_ephemeris_file"] = "ephemeris/none.rnx"
+    config.setdefault("gnss", {})["ephemeris_file"] = "ephemeris/none.rnx"
 
 
 def playing(server, tmp_path, test_id="running"):

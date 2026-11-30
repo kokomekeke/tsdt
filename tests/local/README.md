@@ -89,7 +89,7 @@ looks for the line in the server log that says the test was scheduled.
 
 `config.json` sets `mock_gnss`, so a spoofer recording is written as silence of the
 right length and rate without the engine being asked for anything, and a live spoofer
-plays as a `Zero` signal. Every server test relies on that: the `gnss_ephemeris_file`
+plays as a `Zero` signal. Every server test relies on that: the `gnss.ephemeris_file`
 the fixtures name does not exist. It only has to be a non empty string, because the rule
 that refuses a spoofer without one looks no further. A test that turns `mock_gnss` off
 only prepares the test, it never plays it.

@@ -38,24 +38,31 @@ namespace Sagax::SCG {
             std::string errorLogTopic;
         };
 
+        struct Gnss {
+            // rinex navigation file
+            std::string ephemerisFile;
+            // a spoofer is recorded into a file while the test is prepared and played from it.
+            // when false the gnss engine generates it while the test plays
+            bool prerecord;
+            // seconds of preparation estimated for each second of a recorded spoofer
+            double prepareRate;
+            // white noise over the whole rate is added to a spoofer
+            bool noise;
+            double noise_dBFSHz;
+        };
+
         std::string recordingDir;
-        // rinex navigation file
-        std::string gnssEphemerisFile;
         bool mockRadios; // every radio is replaced with a device that only paces the pipeline
         // the spoofer recordings are silence of the right length and rate, made without the gnss
         // engine and without an ephemeris
         bool mockGnss;
-        // a spoofer is recorded into a file while the test is prepared and played from it.
-        // when false the gnss engine generates it while the test plays
-        bool prerecordGnss;
-        // seconds of preparation estimated for each second of a recorded spoofer
-        double gnssPrepareRate;
         bool logMqtt;
         double statusUpdatePeriod_s;
         double startAhead_s; // pipeline starts before the specified time, but the output is stalled until the precise moment
         double scenarioFetchTimeout_s; // the whole exchange with the machine the scenario is read from, not each step of it
         std::vector<Radio> radios;
         Mqtt mqtt;
+        Gnss gnss;
         TlsFiles tls;
     };
 

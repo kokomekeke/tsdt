@@ -1,8 +1,8 @@
+#include <cmath>
 #include <vector>
 #include <numbers>
 #include <variant>
 #include "Common/Assert.hpp"
-#include "SCG/Sisi/ServerParameters.hpp"
 #include "AudioFileGenerator.hpp"
 #include "ChirpGenerator.hpp"
 #include "GnssSpoofingGenerator.hpp"
@@ -94,8 +94,8 @@ namespace Sagax::SCG {
         if(auto *s = std::get_if<SignalVariant::GnssSpoofing>(&v.variant)) {
             auto p = std::make_unique<GnssSpoofingGenerator>();
             p->Setup(*s, duration_s);
-            if constexpr(gnssNoise) {
-                p->SetupNoise(*config.noiseBuffer, gnssNoisePsd, 8);
+            if(s->noise) {
+                p->SetupNoise(*config.noiseBuffer, std::pow(10.0, s->noise_dBFSHz / 10.0), 8);
             }
             basePtr = std::move(p);
         }

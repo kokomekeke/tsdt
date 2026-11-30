@@ -46,6 +46,16 @@ namespace Sagax::SCG {
             }
         };
 
+        struct GnssParser : public JsonObjectParser<ServerConfig::Gnss> {
+            GnssParser() {
+                AddParamDef(&ServerConfig::Gnss::ephemerisFile, JsonPrimitiveParser<std::string>{}, std::string(""), "ephemeris_file");
+                AddParamDef(&ServerConfig::Gnss::prerecord, JsonPrimitiveParser<bool>{}, true, "prerecord");
+                AddParamDef(&ServerConfig::Gnss::prepareRate, JsonPrimitiveParser<double>{}, 1.0, "prepare_rate");
+                AddParamDef(&ServerConfig::Gnss::noise, JsonPrimitiveParser<bool>{}, false, "noise");
+                AddParamDef(&ServerConfig::Gnss::noise_dBFSHz, JsonPrimitiveParser<double>{}, -70.0, "noise_dBFSHz");
+            }
+        };
+
         // the keys sit in the config object itself, next to the ones of ServerConfig
         struct TlsFilesParser : public JsonObjectParser<TlsFiles> {
             TlsFilesParser() {
@@ -60,15 +70,13 @@ namespace Sagax::SCG {
                 AddParam(&ServerConfig::recordingDir, JsonPrimitiveParser<std::string>{}, "recording_directory");
                 AddParam(&ServerConfig::mockRadios, JsonPrimitiveParser<bool>{}, "mock_radios");
                 AddParamDef(&ServerConfig::mockGnss, JsonPrimitiveParser<bool>{}, false, "mock_gnss");
-                AddParamDef(&ServerConfig::prerecordGnss, JsonPrimitiveParser<bool>{}, true, "prerecord_gnss");
-                AddParamDef(&ServerConfig::gnssPrepareRate, JsonPrimitiveParser<double>{}, 1.0, "gnss_prepare_rate");
                 AddParamDef(&ServerConfig::logMqtt, JsonPrimitiveParser<bool>{}, true, "log_mqtt");
                 AddParam(&ServerConfig::statusUpdatePeriod_s, JsonPrimitiveParser<double>{}, "status_update_period_s");
                 AddParam(&ServerConfig::startAhead_s, JsonPrimitiveParser<double>{}, "start_ahead_s");
                 AddParamDef(&ServerConfig::scenarioFetchTimeout_s, JsonPrimitiveParser<double>{}, 2.0, "scenario_fetch_timeout_s");
-                AddParamDef(&ServerConfig::gnssEphemerisFile, JsonPrimitiveParser<std::string>{}, std::string(""), "gnss_ephemeris_file");
                 auto p0 = AddParam(&ServerConfig::radios, JsonArrayParser<ServerConfig::Radio>{}, "radios");
                 AddParam(&ServerConfig::mqtt, MqttParser{}, "mqtt");
+                AddParamDef(&ServerConfig::gnss, GnssParser{}, ServerConfig::Gnss{ "", true, 1.0, false, -70.0 }, "gnss");
                 AddParamFlat(&ServerConfig::tls, TlsFilesParser{});
 
                 p0->SetItemParser(RadioParser{});

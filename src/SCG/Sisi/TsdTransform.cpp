@@ -44,7 +44,9 @@ namespace Sagax::SCG {
             SignalVariant::GnssSpoofing spoofing;
             spoofing.signal = gnssSignal.value();
             spoofing.startTime = startTime;
-            spoofing.ephemerisFile = cfg.gnssEphemerisFile;
+            spoofing.ephemerisFile = cfg.gnss.ephemerisFile;
+            spoofing.noise = cfg.gnss.noise;
+            spoofing.noise_dBFSHz = cfg.gnss.noise_dBFSHz;
             for(const auto &w : v.trajectory) {
                 spoofing.trajectory.push_back({ w.t, w.latitude, w.longitude, w.altitude });
             }
@@ -404,9 +406,9 @@ namespace Sagax::SCG {
                         "interferenceSources[{}]: mock_gnss is set, the spoofer is replaced by silence", i));
                 }
 
-                if(cfg.gnssEphemerisFile.empty()) {
+                if(cfg.gnss.ephemerisFile.empty()) {
                     res.errors.push_back(std::format(
-                        "interferenceSources[{}]: the source is a gnss spoofer, but no gnss_ephemeris_file is configured", i));
+                        "interferenceSources[{}]: the source is a gnss spoofer, but no gnss.ephemeris_file is configured", i));
                 }
 
                 // the gnss engine needs a sample rate of whole khz
@@ -781,13 +783,14 @@ namespace Sagax::SCG {
                     }
                     else if(std::holds_alternative<Rid::InterferenceSource::Spoofing>(source.variant)) {
                         SignalVariant::GnssSpoofing spoofing = GetSpoofing(cfg, source, part.time + Seconds(start_s));
-                        if(cfg.prerecordGnss) {
+                        if(cfg.gnss.prerecord) {
                             auto job = std::make_unique<GnssRecordingJob>();
                             job->spoofing = spoofing;
                             job->sampleRate_hz = output.sampleRate;
                             job->duration_s = source.endTime_s - source.startTime_s;
-                            job->prepareRate = cfg.gnssPrepareRate;
+                            job->prepareRate = cfg.gnss.prepareRate;
                             job->mock = cfg.mockGnss;
+                            job->noiseBuffer = pipelineConfig.noiseBuffer.get();
                             job->fileName = GnssFileName(directory, step.iStep, is);
 
                             SignalVariant::IQFile file;

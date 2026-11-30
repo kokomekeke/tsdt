@@ -84,12 +84,12 @@ namespace Sagax::SCG {
         }
 
         // the files a prepared test plays only match the config they were recorded with.
-        // the ephemeris only shapes a real recording
+        // the ephemeris and the noise only shape a real recording
         CommandError CheckPreparedGnss(const SavedTest::Gnss &saved, const ServerConfig &config) {
-            if(saved.prerecord != config.prerecordGnss) {
+            if(saved.prerecord != config.gnss.prerecord) {
                 return std::format(
-                    "prerecord_gnss was {} when the test was prepared and is {} now",
-                    saved.prerecord, config.prerecordGnss
+                    "gnss.prerecord was {} when the test was prepared and is {} now",
+                    saved.prerecord, config.gnss.prerecord
                 );
             }
             if(saved.mock != config.mockGnss) {
@@ -98,10 +98,22 @@ namespace Sagax::SCG {
                     saved.mock, config.mockGnss
                 );
             }
-            if(saved.prerecord && !saved.mock && saved.ephemerisFile != config.gnssEphemerisFile) {
+            if(saved.prerecord && !saved.mock && saved.ephemerisFile != config.gnss.ephemerisFile) {
                 return std::format(
                     "the test was prepared with the ephemeris \"{}\", the config names \"{}\" now",
-                    saved.ephemerisFile, config.gnssEphemerisFile
+                    saved.ephemerisFile, config.gnss.ephemerisFile
+                );
+            }
+            if(saved.prerecord && !saved.mock && saved.noise != config.gnss.noise) {
+                return std::format(
+                    "gnss.noise was {} when the test was prepared and is {} now",
+                    saved.noise, config.gnss.noise
+                );
+            }
+            if(saved.prerecord && !saved.mock && saved.noise && saved.noise_dBFSHz != config.gnss.noise_dBFSHz) {
+                return std::format(
+                    "gnss.noise_dBFSHz was {} when the test was prepared and is {} now",
+                    saved.noise_dBFSHz, config.gnss.noise_dBFSHz
                 );
             }
             return {};
@@ -317,9 +329,11 @@ namespace Sagax::SCG {
         test->time = time;
         test->end = time + Seconds(test->scenario.duration_s);
         test->directory = directory;
-        test->gnss.prerecord = config.prerecordGnss;
+        test->gnss.prerecord = config.gnss.prerecord;
         test->gnss.mock = config.mockGnss;
-        test->gnss.ephemerisFile = config.gnssEphemerisFile;
+        test->gnss.ephemerisFile = config.gnss.ephemerisFile;
+        test->gnss.noise = config.gnss.noise;
+        test->gnss.noise_dBFSHz = config.gnss.noise_dBFSHz;
         test->state = state;
 
         SCG_CHECK(CheckOverlap(*test));
