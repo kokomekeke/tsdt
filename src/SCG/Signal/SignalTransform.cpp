@@ -2,6 +2,7 @@
 #include <numbers>
 #include <variant>
 #include "Common/Assert.hpp"
+#include "SCG/Sisi/ServerParameters.hpp"
 #include "AudioFileGenerator.hpp"
 #include "ChirpGenerator.hpp"
 #include "GnssSpoofingGenerator.hpp"
@@ -19,7 +20,7 @@ namespace Sagax::SCG {
         std::vector<Resource*>
     >
     GetSignalGenerator(
-        [[maybe_unused]] const PipelineConfig &config,
+        const PipelineConfig &config,
         const SignalVariant &v,
         double duration_s
     ) {
@@ -30,7 +31,7 @@ namespace Sagax::SCG {
         }
         if(auto *s = std::get_if<SignalVariant::Noise>(&v.variant)) {
             auto p = std::make_unique<NoiseGenerator>();
-            p->Setup(s->span, 1e-5, 1<<14, 8);
+            p->Setup(s->span, 1e-5, *config.noiseBuffer, 8);
             basePtr = std::move(p);
         }
         if([[maybe_unused]] auto *s = std::get_if<SignalVariant::Tone>(&v.variant)) {
@@ -93,6 +94,9 @@ namespace Sagax::SCG {
         if(auto *s = std::get_if<SignalVariant::GnssSpoofing>(&v.variant)) {
             auto p = std::make_unique<GnssSpoofingGenerator>();
             p->Setup(*s, duration_s);
+            if constexpr(gnssNoise) {
+                p->SetupNoise(*config.noiseBuffer, gnssNoisePsd, 8);
+            }
             basePtr = std::move(p);
         }
 

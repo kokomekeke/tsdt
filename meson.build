@@ -143,6 +143,7 @@ scgLib = static_library(
         'src/SCG/Sisi/GnssRecording.cpp',
         'src/SCG/Sisi/TsdTransform.cpp',
         'src/SCG/Utility/Fetch.cpp',
+        'src/SCG/Utility/NoiseBuffer.cpp',
         'src/SCG/Utility/SignalHandler.cpp',
         'src/SCG/Utility/TimeFormat.cpp',
         'src/SCG/Utility/Uuid.cpp',

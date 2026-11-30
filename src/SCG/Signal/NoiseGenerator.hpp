@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <span>
+#include "SCG/Utility/NoiseBuffer.hpp"
 #include "SignalGenerator.hpp"
 
 namespace Sagax::SCG {
@@ -11,12 +12,12 @@ namespace Sagax::SCG {
 
         double sampleRate;
         double span;
-        double psd;
+        double psd; // linear power per Hz relative to full scale
 
         NoiseGenerator();
         ~NoiseGenerator();
 
-        void Setup(double span_, double psd_, std::size_t bufSize, unsigned int seed);
+        void Setup(double span_, double psd_, const NoiseBuffer &buffer, unsigned int seed_);
 
         WorkType GetWorkType() override;
         void SetSampleRate(double sampleRate_) override;

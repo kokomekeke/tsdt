@@ -1,18 +1,23 @@
 #pragma once
+#include <random>
 #include <span>
 #include <vector>
 #include "SCG/Scenario/SignalVariant.hpp"
+#include "SCG/Utility/NoiseBuffer.hpp"
 #include "Gnss.hpp"
 #include "SignalGenerator.hpp"
 
 namespace Sagax::SCG {
 
     // the engine is opened in Init, which builds the sky. GenerateSequential plans the samples of the
-    // block into its slot, GenerateParallel synthesizes them
+    // block into its slot, GenerateParallel synthesizes them. with noise on, the planned samples get
+    // white noise from the noise buffer added, at offsets drawn per block
     struct GnssSpoofingGenerator : public SignalGenerator {
         struct Slot {
             GnssPlan plan;
             std::size_t nPlanned;
+            std::size_t offReal;
+            std::size_t offImag;
         };
 
         GnssEngine engine;
@@ -24,8 +29,16 @@ namespace Sagax::SCG {
         double sampleRate;
         bool isOpen = false;
 
+        const NoiseBuffer *noiseBuffer = nullptr; // no noise if null
+        double noisePsd;
+        SCGSampleBase noiseSigma;
+        unsigned int noiseSeed;
+        std::mt19937 noiseGen;
+
         // duration_s is how long the signal plays, past it the generator gives silence
         void Setup(const SignalVariant::GnssSpoofing &spoofing_, double duration_s_);
+        // adds white noise of the power density per hz, relative to a sample of magnitude 1
+        void SetupNoise(const NoiseBuffer &buffer, double psd, unsigned int seed);
 
         WorkType GetWorkType() override;
         void SetSampleRate(double sampleRate_) override;
