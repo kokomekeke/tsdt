@@ -95,7 +95,13 @@ namespace Sagax::SCG {
         void LogTests();
 
     public:
-        std::function<void(const std::string &testId, TestStatusMessage::TestStatus status, std::chrono::system_clock::time_point time)> onStatus;
+        // detail is set only for TEST_FAILED, it holds the reason
+        std::function<void(
+            const std::string &testId,
+            TestStatusMessage::TestStatus status,
+            const std::optional<std::string> &detail,
+            std::chrono::system_clock::time_point time
+        )> onStatus;
         std::function<void(const std::string &testId, const std::string &text)> onError;
 
         // pipelineConfig_ has to outlive the tests, their pipelines point into it
@@ -136,7 +142,7 @@ namespace Sagax::SCG {
         // setters
         // each one asserts the state it comes from, which is the one before it in State
         // SetPlaying and SetDone publish the time and the end of the test instead of now
-        // SetFailed works from any state
+        // SetFailed works from any state but fetching and failed, the reason goes to the status
 
         // the pending and ready tests whose time has come are failed
         void FailMissed();
@@ -156,7 +162,7 @@ namespace Sagax::SCG {
         void SetPlaying(ScheduledTest &test);
         void SetPartStarted(ScheduledTest &test);
         void SetDone(ScheduledTest &test);
-        void SetFailed(ScheduledTest &test);
+        void SetFailed(ScheduledTest &test, const std::string &reason);
         void EraseFinished();
         // the fetching tests are dropped without a status, for when the server stops
         void DropFetching();

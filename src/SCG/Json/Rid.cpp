@@ -216,6 +216,7 @@ namespace Sagax::SCG {
                 AddParam(&TestStatusMessage::timestamp, Json::JsonPrimitiveParser<std::string>{}, "timestamp");
                 AddParam(&TestStatusMessage::testId, Json::JsonPrimitiveParser<std::string>{}, "test_id");
                 AddParam(&TestStatusMessage::testStatus, TestStatusParser{}, "test_status");
+                AddParamOpt(&TestStatusMessage::detail, Json::JsonPrimitiveParser<std::string>{}, "detail");
             }
         };
 

@@ -125,8 +125,11 @@ def test_a_duplicate_test_id_is_reported(scgserver, tsd_path):
 def test_a_refused_setup_is_reported_as_failed(scgserver, tsd_path):
     """the tms moves the session to failed on TEST_FAILED, also when it was never scheduled"""
     mark = scgserver.setup(tsd_path.as_uri(), test_id="refused", seconds_ahead=-3600)
-    scgserver.expect_error(mark)
+    message, _ = scgserver.expect_error(mark)
     assert wait_until(lambda: statuses(scgserver, mark, "refused") == ["TEST_FAILED"]), statuses(scgserver, mark, "refused")
+    messages = [json.loads(p) for _, _, p in scgserver.broker.since(mark, scgserver.test_log_topic)]
+    detail = [m.get("detail") for m in messages if m["test_id"] == "refused"]
+    assert detail == [message], (detail, message)
 
 
 def test_a_setup_whose_tsd_cannot_be_read_is_reported_as_failed(scgserver, tmp_path):

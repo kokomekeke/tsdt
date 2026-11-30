@@ -42,6 +42,12 @@ def statuses(instance, test_id="running"):
     return [m["test_status"] for m in messages if m["test_id"] == test_id]
 
 
+def details(instance, test_id="running"):
+    """The detail of every status this server published for the test, None where there is none."""
+    messages = [json.loads(p) for _, _, p in instance.broker.since(0.0, instance.test_log_topic)]
+    return [m.get("detail") for m in messages if m["test_id"] == test_id]
+
+
 def signal_types(instance):
     """Every signal status this server published, in order. An error carries no type."""
     messages = [json.loads(p) for _, _, p in instance.broker.since(0.0, instance.error_log_topic)]
@@ -112,6 +118,7 @@ def test_a_stopped_test_is_reported_as_failed(server, tmp_path):
         "TEST_RUNNING",
         "TEST_FAILED",
     ], statuses(instance)
+    assert details(instance) == [None, None, None, None, "stopped by INT_STOP"], details(instance)
 
 
 def test_the_running_status_is_not_before_the_start_time(server, tmp_path):
@@ -218,6 +225,7 @@ def test_a_test_without_test_start_fails_at_its_time_without_transmitting(server
         "TEST_FAILED",
     ], statuses(instance, "unauthorized")
     assert 'test "unauthorized" was not authorized by its starting time' in instance.log, instance.log
+    assert details(instance, "unauthorized")[-1] == 'test "unauthorized" was not authorized by its starting time', details(instance, "unauthorized")
     assert "jamming" not in signal_types(instance), signal_types(instance)
 
 

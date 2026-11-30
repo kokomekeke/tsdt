@@ -173,12 +173,13 @@ namespace Sagax::SCG {
     }
 
     void TestScheduler::PublishStatus(const ScheduledTest &test, std::chrono::system_clock::time_point time) {
-        onStatus(test.testId, ReportedStatus(test.state), time);
+        onStatus(test.testId, ReportedStatus(test.state), std::nullopt, time);
     }
 
-    // every state change after scheduling goes through here. the status is published only
-    // when the reported status changes
+    // every state change after scheduling goes through here, except failing which is done by
+    // SetFailed. the status is published only when the reported status changes
     void TestScheduler::SetState(ScheduledTest &test, ScheduledTest::State state, std::chrono::system_clock::time_point time) {
+        Common::Assert(state != ScheduledTest::State::failed, "a test is failed with SetFailed");
         if(test.state == state) {
             return;
         }
@@ -352,7 +353,7 @@ namespace Sagax::SCG {
         std::chrono::system_clock::time_point time;
         CommandError error = CheckSetup(command, time);
         if(!error.empty()) {
-            onStatus(command.testId, TestStatusMessage::TestStatus::TEST_FAILED, now);
+            onStatus(command.testId, TestStatusMessage::TestStatus::TEST_FAILED, error, now);
             return error;
         }
 
@@ -380,7 +381,7 @@ namespace Sagax::SCG {
         Common::Assert(test.state == ScheduledTest::State::fetching, "only a fetching test is fetched");
         if(test.cancelled) {
             test.state = ScheduledTest::State::failed;
-            onStatus(test.testId, TestStatusMessage::TestStatus::TEST_FAILED, now);
+            onStatus(test.testId, TestStatusMessage::TestStatus::TEST_FAILED, "cancelled by TEST_CANCEL", now);
             Common::Logger::Info(lh, "test cancelled: {}", test.testId);
             LogTests();
             return;
@@ -403,7 +404,7 @@ namespace Sagax::SCG {
         if(!error.empty()) {
             test.state = ScheduledTest::State::failed;
             onError(test.testId, error);
-            onStatus(test.testId, TestStatusMessage::TestStatus::TEST_FAILED, now);
+            onStatus(test.testId, TestStatusMessage::TestStatus::TEST_FAILED, error, now);
             LogTests();
             return;
         }
@@ -433,7 +434,7 @@ namespace Sagax::SCG {
             Common::Logger::Info(lh, "test {} is cancelled once its tsd is read", testId);
             return {};
         }
-        SetState(**it, ScheduledTest::State::failed, now);
+        SetFailed(**it, "cancelled by TEST_CANCEL");
         storage.Remove(testId);
         tests.erase(it);
         Common::Logger::Info(lh, "test cancelled: {}", testId);
@@ -544,8 +545,9 @@ namespace Sagax::SCG {
 
     // test.json may not be readable, the id is the name of the directory
     void TestScheduler::DropSavedTest(const std::string &testId, const std::string &error) {
-        onError(testId, std::format("could not restore test \"{}\": {}", testId, error));
-        onStatus(testId, TestStatusMessage::TestStatus::TEST_FAILED, now);
+        std::string reason = std::format("could not restore test \"{}\": {}", testId, error);
+        onError(testId, reason);
+        onStatus(testId, TestStatusMessage::TestStatus::TEST_FAILED, reason, now);
         storage.Remove(testId);
     }
 
@@ -661,8 +663,9 @@ namespace Sagax::SCG {
     void TestScheduler::FailMissed() {
         for(auto &t : tests) {
             if((t->state == ScheduledTest::State::pending || t->state == ScheduledTest::State::ready) && now >= t->time) {
-                onError(t->testId, std::format("test \"{}\" missed its starting time", t->testId));
-                SetState(*t, ScheduledTest::State::failed, now);
+                std::string reason = std::format("test \"{}\" missed its starting time", t->testId);
+                onError(t->testId, reason);
+                SetFailed(*t, reason);
             }
         }
     }
@@ -698,8 +701,15 @@ namespace Sagax::SCG {
         SetState(test, ScheduledTest::State::done, test.end);
     }
 
-    void TestScheduler::SetFailed(ScheduledTest &test) {
-        SetState(test, ScheduledTest::State::failed, now);
+    void TestScheduler::SetFailed(ScheduledTest &test, const std::string &reason) {
+        Common::Assert(
+            test.state != ScheduledTest::State::fetching && test.state != ScheduledTest::State::failed,
+            "a fetching or failed test is not failed again"
+        );
+        test.state = ScheduledTest::State::failed;
+        onStatus(test.testId, TestStatusMessage::TestStatus::TEST_FAILED, reason, now);
+        SaveState(test);
+        LogTests();
     }
 
     void TestScheduler::EraseFinished() {
