@@ -139,6 +139,7 @@ scgLib = static_library(
         'src/SCG/Signal/PulseGenerator.cpp',
         'src/SCG/Signal/ToneGenerator.cpp',
         'src/SCG/Signal/ZeroGenerator.cpp',
+        'src/SCG/Signal/SignalFile.cpp',
         'src/SCG/Signal/SignalTransform.cpp',
         'src/SCG/Sisi/GnssRecording.cpp',
         'src/SCG/Sisi/TsdTransform.cpp',

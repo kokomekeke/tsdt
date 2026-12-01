@@ -116,10 +116,6 @@ namespace Sagax::SCG {
         sampleRate = sampleRate_;
     }
 
-    double NoiseGenerator::GetSampleRate() {
-        return sampleRate;
-    }
-
     void NoiseGenerator::Init(std::int32_t nSlots, std::int32_t nWorkers) {
         impl->sigma = SCGSampleBase(std::sqrt(psd * sampleRate / 2.0));
         // a span as wide as the rate fills the whole band, there is nothing to filter
@@ -156,7 +152,7 @@ namespace Sagax::SCG {
     void NoiseGenerator::Stop() {
     }
 
-    void NoiseGenerator::Read([[maybe_unused]] std::span<SCGSample> buf) {
+    void NoiseGenerator::Read([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
         Common::Assert(false, "noise generator has no read");
     }
 

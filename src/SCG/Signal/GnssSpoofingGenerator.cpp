@@ -23,10 +23,6 @@ namespace Sagax::SCG {
         sampleRate = sampleRate_;
     }
 
-    double GnssSpoofingGenerator::GetSampleRate() {
-        return sampleRate;
-    }
-
     void GnssSpoofingGenerator::Init(std::int32_t nSlots, std::int32_t nWorkers) {
         engine.Open(spoofing, sampleRate, duration_s, 1);
         // the noise fills the whole rate, its power is split evenly over the real and the imaginary parts
@@ -54,7 +50,7 @@ namespace Sagax::SCG {
     void GnssSpoofingGenerator::Stop() {
     }
 
-    void GnssSpoofingGenerator::Read([[maybe_unused]] std::span<SCGSample> buf) {
+    void GnssSpoofingGenerator::Read([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
         Common::Assert(false, "gnss generator has no read");
     }
 

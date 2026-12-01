@@ -20,9 +20,15 @@ def with_ephemeris(config):
     config.setdefault("gnss", {})["ephemeris_file"] = "ephemeris/none.rnx"
 
 
-def gnss_settings(prerecord=True, mock=True, ephemeris=""):
+def gnss_settings(prerecord=True, mock=True, ephemeris="", noise=False, noise_dBFSHz=-70.0):
     """the gnss values of the config template, which the server saves with every test"""
-    return {"prerecord_gnss": prerecord, "mock_gnss": mock, "gnss_ephemeris_file": ephemeris}
+    return {
+        "prerecord_gnss": prerecord,
+        "mock_gnss": mock,
+        "gnss_ephemeris_file": ephemeris,
+        "gnss_noise": noise,
+        "gnss_noise_dBFSHz": noise_dBFSHz,
+    }
 
 
 def write_saved(tmp_path, test_id, rid, seconds_ahead, status="TEST_INIT", saved_id=None, gnss=None, authorized=False):

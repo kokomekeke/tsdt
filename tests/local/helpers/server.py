@@ -95,6 +95,7 @@ class ScgServer:
     def launch(self):
         """Starts the process and returns at once, for a server that is not meant to get through."""
         self.log_file = open(self.log_path, "w", encoding="utf-8", errors="replace")
+        self.older_file_logs = set(self.work_dir.glob("logs/*.txt"))
         # scgserver writes its log files to logs/ in the working directory, so it runs in
         # the directory of the test instead of the one the repository sits in
         self.process = self.build.popen(
@@ -130,6 +131,13 @@ class ScgServer:
         if not self.log_path.is_file():
             return ""
         return self.log_path.read_text(encoding="utf-8", errors="replace")
+
+    @property
+    def file_log(self):
+        """The log file the server writes under logs/, which also has the trace lines that the
+        console leaves out. It is the one that was not there before the launch"""
+        paths = sorted(set(self.work_dir.glob("logs/*.txt")) - self.older_file_logs)
+        return "".join(p.read_text(encoding="utf-8", errors="replace") for p in paths)
 
     def wait_for_log(self, text, timeout=10.0):
         deadline = time.monotonic() + timeout
