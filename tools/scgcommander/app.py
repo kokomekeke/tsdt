@@ -453,28 +453,24 @@ class CommanderApp(App):
             suffix = "" if index == 0 else f"_{index:03d}"
             candidate = log_dir / f"{date_part}{suffix}.bin"
             if not candidate.exists():
-                # UBXDecoder opens this path with mode "xb", so an existing
-                # capture can never be overwritten.
                 return candidate
             index += 1
 
     def _start_new_ublox_test_log(self, command, test_id):
-        """Rotate the raw u-blox capture for a newly sent test command."""
+        """Start a fresh raw capture for each successfully sent test command."""
         decoder = self.ubx_decoder
         if not self.ublox_raw_logging or decoder is None:
             return
         try:
             path = self._unique_ublox_log_path()
             decoder.restart_raw_logging(path)
-            self.log_line(
-                f"u-blox raw log for {command} ({test_id}): {path}"
-            )
+            self.log_line(f"u-blox raw log for {command} ({test_id}): {path}")
         except Exception as e:
             self.log_line(f"u-blox log rotation failed: {e}", "red")
 
     @on(Button.Pressed, "#ublox-connect")
     def connect_ublox(self):
-        """Open the serial port and start the background reader."""
+        """Open the serial port, optionally start raw logging, then start the reader."""
         port = self.query_one("#serial-port", Input).value.strip()
         save_to_file = self.query_one("#ublox-save", Checkbox).value
 
@@ -488,16 +484,31 @@ class CommanderApp(App):
         try:
             decoder = UBXDecoder(port)
         except Exception as e:
-            try:
-                decoder.close()
-            except (UnboundLocalError, Exception):
-                pass
-            self.log_line(f"u-blox connection/logging failed: {e}", "red")
+            self.log_line(f"u-blox connection failed: {e}", "red")
             return
 
         self.ubx_decoder = decoder
         self.ublox_raw_logging = save_to_file
         self.ublox_stop.clear()
+
+        # Open the first capture before starting the reader thread, so no
+        # serial bytes received after Connect can be missed by the raw logger.
+        if save_to_file:
+            try:
+                path = self._unique_ublox_log_path()
+                decoder.start_raw_logging(path)
+                self.log_line(f"u-blox raw logging started: {path}")
+            except Exception as e:
+                self.ublox_raw_logging = False
+                self.ubx_decoder = None
+                try:
+                    decoder.close()
+                    decoder.close_raw_log()
+                except Exception:
+                    pass
+                self.log_line(f"u-blox raw logging failed: {e}", "red")
+                return
+
         self.ublox_thread = threading.Thread(
             target=self._ublox_reader,
             args=(decoder,),
@@ -507,11 +518,11 @@ class CommanderApp(App):
         self.ublox_thread.start()
         self.log_line(f"u-blox reader started on {port}")
         if save_to_file:
-            self.log_line("u-blox raw binary logging enabled; a new file will start on TEST_SETUP / TEST_START")
+            self.log_line("u-blox raw binary logging enabled")
 
     @on(Button.Pressed, "#ublox-disconnect")
     def disconnect_ublox(self):
-        """Request the reader to stop and close the serial connection."""
+        """Stop the reader; its finally block closes the active raw log."""
         decoder = self.ubx_decoder
         if decoder is None:
             self.log_line("u-blox: not connected", "yellow")
@@ -562,6 +573,7 @@ class CommanderApp(App):
         """Clear the active decoder only if this is still the current connection."""
         if self.ubx_decoder is decoder:
             self.ubx_decoder = None
+            self.ublox_raw_logging = False
         self.log_line("u-blox reader stopped", "yellow")
 
     @on(Select.Changed, "#command")
@@ -605,8 +617,8 @@ class CommanderApp(App):
         if not self._send(command, extras):
             return
         if command == "TEST_SETUP":
-            self._track_setup(extras)
             self._start_new_ublox_test_log(command, extras["test_id"])
+            self._track_setup(extras)
         elif command == "TEST_START":
             self._start_new_ublox_test_log(command, extras["test_id"])
             test = self.tests.get(extras["test_id"])
