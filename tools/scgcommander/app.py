@@ -23,6 +23,7 @@ import messages
 from messages import MessageError
 from mqtt import MqttConnection
 from picker import FilePicker, path_from_file_url
+from ublox import UBXDecoder
 
 LOG_FILE = "scgcommander.log"
 # a payload longer than this is replaced in the message log of the file
@@ -150,6 +151,11 @@ class CommanderApp(App):
         self.log_file = None
         self.thread_id = None
         self.pick_dir = None
+        self.ubx_decoder = None
+        self.ublox_thread = None
+        self.ublox_stop = threading.Event()
+        self.ublox_row_id = 0
+        self.ublox_row_ids = collections.deque()
         self.mqtt = MqttConnection(
             config,
             on_message=lambda *a: self._on_app_thread(self._message, *a),
@@ -159,19 +165,53 @@ class CommanderApp(App):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True, icon="*")
+
         with Horizontal(id="top"):
             with Vertical(id="status"):
                 signal = Static(id="signal")
                 signal.border_title = "signal status"
                 yield signal
+
                 table = DataTable(id="tests", cursor_type="none")
                 table.border_title = "tests"
                 yield table
-            log = ReflowLog(5000, id="log", wrap=True, min_width=1, markup=False, highlight=False)
+
+                with Vertical(id="ublox"):
+                    with Horizontal(id="ublox-port"):
+                        port = Input(
+                            placeholder="/dev/ttyACM0",
+                            value="/dev/ttyACM0",
+                            id="serial-port",
+                            compact=True,
+                        )
+                        port.border_title = "serial port"
+                        yield port
+
+                        yield Button("connect", id="ublox-connect", compact=True)
+
+                        yield Button("disconnect", id="ublox-disconnect", compact=True)
+
+                    sentences = DataTable(
+                        id="sentences",
+                        cursor_type="none"
+                    )
+                    sentences.border_title = "u-blox sentences"
+                    yield sentences
+
+            log = ReflowLog(
+                5000,
+                id="log",
+                wrap=True,
+                min_width=1,
+                markup=False,
+                highlight=False
+            )
             log.border_title = "log"
             yield log
+
         with Vertical(id="editor") as editor:
             editor.border_title = "command"
+
             with Horizontal(id="editor-row"):
                 yield Select(
                     [(c, c) for c in messages.COMMANDS],
@@ -180,11 +220,20 @@ class CommanderApp(App):
                     compact=True,
                     id="command",
                 )
+
                 for field in ("scenario_url", "start_time", "test_id"):
                     kind = TsdInput if field == "scenario_url" else Input
-                    yield kind(placeholder=FIELD_PLACEHOLDER[field], id=f"field-{field}", classes="field", compact=True)
+                    yield kind(
+                        placeholder=FIELD_PLACEHOLDER[field],
+                        id=f"field-{field}",
+                        classes="field",
+                        compact=True
+                    )
+
                 yield Button("send", id="send", compact=True)
+
             yield Static(id="preview")
+
         yield Footer()
 
     def on_mount(self):
@@ -202,6 +251,11 @@ class CommanderApp(App):
         table.add_column("start sent", key="start_sent")
         table.add_column("status time", key="status_time")
 
+        table = self.query_one("#sentences", DataTable)
+
+        table.add_column("timestamp", key="timestamp")
+        table.add_column("sentence", key="sentence")
+
         c = self.config
         self.log_line(f"command topic: {c.command_topic}")
         self.log_line(f"signal log topic: {c.signal_log_topic}")
@@ -217,7 +271,19 @@ class CommanderApp(App):
         self.mqtt.start()
 
     def on_unmount(self):
+        self.ublox_stop.set()
+
+        if self.ubx_decoder is not None:
+            try:
+                self.ubx_decoder.close()
+            except Exception:
+                pass
+
+        if self.ublox_thread is not None:
+            self.ublox_thread.join(timeout=1.0)
+
         self.mqtt.stop()
+
         if self.log_file is not None:
             self.log_file.close()
             self.log_file = None
@@ -388,6 +454,109 @@ class CommanderApp(App):
 
     def _command(self):
         return self.query_one("#command", Select).value
+
+    @on(Button.Pressed, "#ublox-connect")
+    def connect_ublox(self):
+        """Open the configured serial port and start the background reader."""
+        port = self.query_one("#serial-port", Input).value.strip()
+
+        if not port:
+            self.log_line("u-blox: serial port is empty", "yellow")
+            return
+
+        if self.ublox_thread is not None and self.ublox_thread.is_alive():
+            self.log_line("u-blox: already connected or still disconnecting", "yellow")
+            return
+
+        try:
+            decoder = UBXDecoder(port)
+        except Exception as e:
+            self.log_line(f"u-blox connection failed: {e}", "red")
+            return
+
+        self.ubx_decoder = decoder
+        self.ublox_stop.clear()
+
+        self.ublox_thread = threading.Thread(
+            target=self._ublox_reader,
+            args=(decoder,),
+            daemon=True,
+            name="ublox-reader",
+        )
+        self.ublox_thread.start()
+        self.log_line(f"u-blox reader started on {port}")
+
+    @on(Button.Pressed, "#ublox-disconnect")
+    def disconnect_ublox(self):
+        """Request the reader to stop and close the serial connection."""
+        decoder = self.ubx_decoder
+
+        if decoder is None:
+            self.log_line("u-blox: not connected", "yellow")
+            return
+
+        self.ublox_stop.set()
+
+        # Closing the port should unblock a blocking read in decoder.get().
+        try:
+            decoder.close()
+        except Exception as e:
+            self.log_line(f"u-blox close error: {e}", "yellow")
+
+        self.log_line("u-blox disconnect requested")
+
+    def _ublox_reader(self, decoder):
+        """Read decoded messages away from the Textual UI thread."""
+        try:
+            while not self.ublox_stop.is_set():
+                sentence = decoder.get(timeout=0.2)
+
+                if sentence is None:
+                    continue
+
+                self._on_app_thread(self._display_sentence, sentence)
+
+        except Exception as e:
+            if not self.ublox_stop.is_set():
+                self._on_app_thread(
+                    self.log_line,
+                    f"u-blox read error: {e}",
+                    "red",
+                )
+
+        finally:
+            try:
+                decoder.close()
+            except Exception:
+                pass
+
+            self._on_app_thread(self._ublox_disconnected, decoder)
+
+    def _display_sentence(self, sentence):
+        """Append one received sentence and retain only the newest 100 rows."""
+        table = self.query_one("#sentences", DataTable)
+
+        self.ublox_row_id += 1
+        row_id = str(self.ublox_row_id)
+        timestamp = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+
+        table.add_row(
+            timestamp,
+            str(sentence),
+            key=row_id,
+        )
+        self.ublox_row_ids.append(row_id)
+
+        if len(self.ublox_row_ids) > 100:
+            oldest_row_id = self.ublox_row_ids.popleft()
+            table.remove_row(oldest_row_id)
+
+    def _ublox_disconnected(self, decoder):
+        """Clear the active decoder only if this is still the current connection."""
+        if self.ubx_decoder is decoder:
+            self.ubx_decoder = None
+
+        self.log_line("u-blox reader stopped", "yellow")
 
     @on(Select.Changed, "#command")
     def _show_fields(self):
