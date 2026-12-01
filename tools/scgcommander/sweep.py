@@ -352,17 +352,38 @@ class RunPlan:
     tsd_path: Path
 
 
+# The server prepares a TEST_SETUP against its start_time: the playback start must be far
+# enough ahead for preparation to finish, or it reports the test "cannot be prepared in
+# time". Measured against the scenario duration, it needs about this many times the
+# duration of lead; a small margin is added on top. Once setup succeeds TEST_READY follows
+# quickly, and the run is actually started by a TEST_START sent then (not by start_time).
+PREP_LEAD_FACTOR = 3.0
+PREP_LEAD_MARGIN_S = 10.0
+
+
+def setup_start_time(duration_s, now):
+    """The start_time a TEST_SETUP should carry so the server can prepare it in time.
+
+    This is only the preparation budget; the run is actually started by a TEST_START sent
+    once it reports TEST_READY, so this does not delay playback by the full lead.
+    """
+    lead = PREP_LEAD_FACTOR * max(float(duration_s), 0.0) + PREP_LEAD_MARGIN_S
+    return now + datetime.timedelta(seconds=lead)
+
+
 @dataclass
 class SweepPlan:
-    """What the dialog hands the app: the runs plus how to time them.
+    """What the dialog hands the app: the runs plus the scenario's duration.
 
-    The runs play one after another. first_start is an aware datetime for the first run;
-    once a run finishes the app schedules the next one delay_minutes into the future, so
-    the server has time to prepare it.
+    The runs play strictly one after another. For each run the app sends a TEST_SETUP whose
+    start_time is far enough ahead for preparation to finish (see setup_start_time), waits
+    for TEST_READY, then sends TEST_START to actually begin it. The next run is only set up
+    once the current one reaches a final status, after an optional extra pause of
+    delay_minutes.
     """
     runs: list
-    first_start: datetime.datetime
-    delay_minutes: float
+    duration_s: float
+    delay_minutes: float = 0.0
 
 
 def generate_runs(scenario, tokens, values, out_dir, prefix):
