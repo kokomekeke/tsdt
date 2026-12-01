@@ -155,6 +155,79 @@ FilePicker {
     margin-right: 0;
 }
 
+#sweep-open {
+    min-width: 7;
+}
+
+/* Sweep dialog */
+SweepScreen {
+    align: center middle;
+}
+
+#sweep {
+    width: 90%;
+    max-width: 120;
+    height: auto;
+    max-height: 90%;
+    border: ascii $foreground 30%;
+    border-title-color: $foreground 70%;
+    background: $surface;
+    padding: 0 1;
+}
+
+.sweep-row {
+    height: 3;
+    width: 1fr;
+}
+
+.sweep-row > * {
+    margin-right: 1;
+}
+
+#sweep Input, #sweep Select {
+    border: ascii $foreground 30%;
+    border-title-color: $foreground 70%;
+    height: 3;
+}
+
+#sweep-url {
+    width: 1fr;
+    min-width: 20;
+}
+
+#sweep-param {
+    width: 1fr;
+}
+
+.sweep-num {
+    width: 1fr;
+    min-width: 8;
+}
+
+#sweep-out {
+    width: 1fr;
+}
+
+#sweep-browse, #sweep-load {
+    height: 3;
+    min-width: 8;
+}
+
+#sweep-preview {
+    height: auto;
+    min-height: 3;
+    padding: 1 0;
+}
+
+#sweep-buttons {
+    height: 3;
+    align: right middle;
+}
+
+#sweep-buttons > Button {
+    margin-left: 1;
+}
+
 /* Command preview */
 #preview {
     height: auto;

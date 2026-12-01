@@ -35,6 +35,7 @@ class UBXDecoder:
         self._closed = False
         self._raw_log_file = None
         self._raw_log_lock = threading.Lock()
+        self._bytes_written = 0
 
     def start_raw_logging(self, path: str | Path):
         """Start a new binary capture. Must be called before the reader thread."""
@@ -44,25 +45,41 @@ class UBXDecoder:
             if self._raw_log_file is not None:
                 raise RuntimeError("raw logging is already active")
             self._raw_log_file = path.open("xb")
+            self._bytes_written = 0
         return path
 
+    def bytes_written(self):
+        """Bytes written to the capture that is open now, for logging checks."""
+        with self._raw_log_lock:
+            return self._bytes_written
+
     def close_raw_log(self):
-        """Flush and close the capture; safe to call more than once."""
+        """Flush and close the capture; safe to call more than once.
+
+        Returns the number of bytes written to the capture, or None when none was open.
+        """
         with self._raw_log_lock:
             if self._raw_log_file is None:
-                return
+                return None
+            written = self._bytes_written
             try:
                 self._raw_log_file.flush()
             finally:
                 self._raw_log_file.close()
                 self._raw_log_file = None
+            return written
 
     def restart_raw_logging(self, path: str | Path):
-        """Close the current capture and start a fresh one without stopping serial reads."""
+        """Close the current capture and start a fresh one without stopping serial reads.
+
+        Returns (new path, bytes that went to the capture that was just closed), so the
+        caller can confirm the previous run's raw data really reached the file.
+        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._raw_log_lock:
             old_file = self._raw_log_file
+            old_bytes = self._bytes_written
             self._raw_log_file = None
             if old_file is not None:
                 try:
@@ -72,7 +89,8 @@ class UBXDecoder:
             # Open while holding the same lock used by get(), so no received
             # chunk can be written partly to the old file during rotation.
             self._raw_log_file = path.open("xb")
-        return path
+            self._bytes_written = 0
+        return path, old_bytes
 
     def close(self):
         """Close the serial port. The reader thread closes the raw file in its finally."""
@@ -106,6 +124,7 @@ class UBXDecoder:
                 with self._raw_log_lock:
                     if self._raw_log_file is not None:
                         self._raw_log_file.write(chunk)
+                        self._bytes_written += len(chunk)
                 self._buffer.extend(chunk)
 
     def _extract_message(self):

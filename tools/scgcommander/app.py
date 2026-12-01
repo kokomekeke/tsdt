@@ -2,6 +2,7 @@
 
 import collections
 import datetime
+import re
 import threading
 from pathlib import Path
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.content import Content
+from textual.css.query import NoMatches
 from textual.scrollbar import ScrollBar, ScrollBarRender
 from textual.containers import Horizontal, Vertical
 from textual.widgets import (
@@ -20,6 +22,7 @@ import messages
 from messages import MessageError
 from mqtt import MqttConnection
 from picker import FilePicker, path_from_file_url
+from sweepscreen import SweepScreen
 from ublox import UBXDecoder
 
 LOG_FILE = "scgcommander.log"
@@ -128,6 +131,7 @@ class CommanderApp(App):
         ("ctrl+q", "quit", "quit"),
         ("ctrl+s", "send", "send command"),
         ("ctrl+l", "clear_log", "clear log"),
+        ("ctrl+r", "sweep", "sweep"),
     ]
 
     def __init__(self, config):
@@ -146,6 +150,9 @@ class CommanderApp(App):
         self.ublox_stop = threading.Event()
         self.ublox_row_id = 0
         self.ublox_row_ids = collections.deque()
+        # the test id whose raw log is open now, so a republished TEST_RUNNING does
+        # not rotate the same test's capture twice
+        self.ublox_logged_test = None
         self.mqtt = MqttConnection(
             config,
             on_message=lambda *a: self._on_app_thread(self._message, *a),
@@ -209,6 +216,7 @@ class CommanderApp(App):
                         classes="field",
                         compact=True,
                     )
+                yield Button("sweep", id="sweep-open", compact=True)
                 yield Button("send", id="send", compact=True)
             yield Static(id="preview")
 
@@ -344,6 +352,10 @@ class CommanderApp(App):
             f"test {msg.test_id}: {msg.test_status}",
             TEST_STATUS_STYLE.get(msg.test_status, ""),
         )
+        # A test starts playing at TEST_RUNNING; rotate the raw capture so each run's
+        # received bytes go to their own file, named after the test.
+        if msg.test_status == "TEST_RUNNING":
+            self._rotate_ublox_for_test(msg.test_id)
 
     def _signal_status(self, msg):
         changed = self.signal is None or self.signal.type != msg.type
@@ -425,7 +437,15 @@ class CommanderApp(App):
             table.update_cell(test.test_id, key, value)
 
     def _tick(self):
-        table = self.query_one("#tests", DataTable)
+        # The main panels live on the base screen; a modal (the sweep dialog or the file
+        # picker) on top of them, or a teardown in progress, makes them unqueryable. The
+        # tick only refreshes those panels, so skip it rather than crash the timer.
+        if len(self.screen_stack) > 1:
+            return
+        try:
+            table = self.query_one("#tests", DataTable)
+        except NoMatches:
+            return
         for test in self.tests.values():
             table.update_cell(test.test_id, "countdown", self._countdown(test))
         self._update_signal()
@@ -443,30 +463,49 @@ class CommanderApp(App):
     def _command(self):
         return self.query_one("#command", Select).value
 
-    def _unique_ublox_log_path(self):
-        """Create a fresh daily binary log without overwriting an earlier capture."""
+    def _unique_ublox_log_path(self, label=None):
+        """A fresh binary log that never overwrites an earlier capture.
+
+        The file name carries the test id when one is given, so each run's raw bytes land
+        in a file named after it, and an idle capture otherwise.
+        """
         log_dir = Path(__file__).resolve().parent / "ublox_logs"
         log_dir.mkdir(parents=True, exist_ok=True)
-        date_part = datetime.datetime.now().strftime("%Y-%m-%d")
+        date_part = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+        safe = "idle" if not label else re.sub(r"[^A-Za-z0-9._-]+", "_", str(label))
         index = 0
         while True:
             suffix = "" if index == 0 else f"_{index:03d}"
-            candidate = log_dir / f"{date_part}{suffix}.bin"
+            candidate = log_dir / f"{date_part}_{safe}{suffix}.bin"
             if not candidate.exists():
                 return candidate
             index += 1
 
-    def _start_new_ublox_test_log(self, command, test_id):
-        """Start a fresh raw capture for each successfully sent test command."""
+    def _rotate_ublox_for_test(self, test_id):
+        """Open a fresh raw capture for a test that has just started running.
+
+        Driven by the TEST_RUNNING status rather than by sending a command, so a sweep
+        that sends every setup up front still rotates once per run, at the moment the run
+        actually starts. The bytes of the capture being closed are logged, which confirms
+        the previous run's raw data (including UBX/CFG frames) reached the file.
+        """
         decoder = self.ubx_decoder
         if not self.ublox_raw_logging or decoder is None:
             return
+        if self.ublox_logged_test == test_id:
+            return
         try:
-            path = self._unique_ublox_log_path()
-            decoder.restart_raw_logging(path)
-            self.log_line(f"u-blox raw log for {command} ({test_id}): {path}")
+            path, closed_bytes = decoder.restart_raw_logging(
+                self._unique_ublox_log_path(test_id)
+            )
         except Exception as e:
-            self.log_line(f"u-blox log rotation failed: {e}", "red")
+            self.log_line(f"u-blox log rotation failed for {test_id}: {e}", "red")
+            return
+        self.ublox_logged_test = test_id
+        self.log_line(
+            f"u-blox raw log for test {test_id}: {path} "
+            f"(previous capture {closed_bytes} bytes)"
+        )
 
     @on(Button.Pressed, "#ublox-connect")
     def connect_ublox(self):
@@ -489,6 +528,7 @@ class CommanderApp(App):
 
         self.ubx_decoder = decoder
         self.ublox_raw_logging = save_to_file
+        self.ublox_logged_test = None
         self.ublox_stop.clear()
 
         # Open the first capture before starting the reader thread, so no
@@ -552,28 +592,42 @@ class CommanderApp(App):
                 decoder.close()
             except Exception:
                 pass
+            closed_bytes = None
             try:
-                decoder.close_raw_log()
+                closed_bytes = decoder.close_raw_log()
             except Exception:
                 pass
-            self._on_app_thread(self._ublox_disconnected, decoder)
+            self._on_app_thread(self._ublox_disconnected, decoder, closed_bytes)
 
     def _display_sentence(self, sentence):
         """Append a sentence and retain only the newest 100 rows."""
-        table = self.query_one("#sentences", DataTable)
+        text = str(sentence)
+        # Keep a text-log trail of UBX frames, which include the CFG messages, so the log
+        # file records them alongside the raw .bin capture. NMEA stays in the table only,
+        # to keep the text log readable.
+        if text.startswith("UBX"):
+            self._file_log(f"u-blox {text}")
+        try:
+            table = self.query_one("#sentences", DataTable)
+        except NoMatches:
+            # a modal is on top of the main screen; the frame is already logged above
+            return
         self.ublox_row_id += 1
         row_id = str(self.ublox_row_id)
         timestamp = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
-        table.add_row(timestamp, str(sentence), key=row_id)
+        table.add_row(timestamp, text, key=row_id)
         self.ublox_row_ids.append(row_id)
         if len(self.ublox_row_ids) > 100:
             table.remove_row(self.ublox_row_ids.popleft())
 
-    def _ublox_disconnected(self, decoder):
+    def _ublox_disconnected(self, decoder, closed_bytes=None):
         """Clear the active decoder only if this is still the current connection."""
         if self.ubx_decoder is decoder:
             self.ubx_decoder = None
             self.ublox_raw_logging = False
+            self.ublox_logged_test = None
+        if closed_bytes is not None:
+            self.log_line(f"u-blox raw log closed ({closed_bytes} bytes)")
         self.log_line("u-blox reader stopped", "yellow")
 
     @on(Select.Changed, "#command")
@@ -617,14 +671,57 @@ class CommanderApp(App):
         if not self._send(command, extras):
             return
         if command == "TEST_SETUP":
-            self._start_new_ublox_test_log(command, extras["test_id"])
             self._track_setup(extras)
         elif command == "TEST_START":
-            self._start_new_ublox_test_log(command, extras["test_id"])
             test = self.tests.get(extras["test_id"])
             if test is not None:
                 test.start_sent = True
                 self._update_test_row(test)
+
+    @on(Button.Pressed, "#sweep-open")
+    def _open_sweep(self):
+        self.action_sweep()
+
+    def action_sweep(self):
+        """Open the sweep dialog, prefilled with the scenario in the editor."""
+        url = self.query_one("#field-scenario_url", Input).value.strip()
+        self.push_screen(SweepScreen(url), self._sweep_scheduled)
+
+    def _sweep_scheduled(self, runs):
+        """Send a setup/start pair for every run the sweep dialog produced.
+
+        Every setup goes out first, then every start, which is the order the server is
+        tested against. The start times are already spaced apart, so the server plays the
+        runs one after another; the raw log rotates on each TEST_RUNNING.
+        """
+        if not runs:
+            return
+        if not self.connected:
+            self.log_line(
+                f"sweep not sent, no connection: {len(runs)} runs prepared on disk",
+                "yellow",
+            )
+            return
+        sent = 0
+        for run in runs:
+            extras = {
+                "scenario_url": run.scenario_url,
+                "start_time": messages.format_start_time(run.start_time),
+                "test_id": run.test_id,
+            }
+            if self._send("TEST_SETUP", extras):
+                self._track_setup(extras)
+                sent += 1
+        for run in runs:
+            if self._send("TEST_START", {"test_id": run.test_id}):
+                test = self.tests.get(run.test_id)
+                if test is not None:
+                    test.start_sent = True
+                    self._update_test_row(test)
+        self.log_line(
+            f"sweep scheduled: {sent} of {len(runs)} runs "
+            f"({runs[0].test_id} .. {runs[-1].test_id})"
+        )
 
     def _track_setup(self, extras):
         """Track a new setup unless the server already holds an active test."""
