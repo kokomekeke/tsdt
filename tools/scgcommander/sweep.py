@@ -20,6 +20,7 @@ import copy
 import datetime
 import json
 import re
+import unicodedata
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -44,12 +45,88 @@ ALL = _AllElements()
 Token = "str | int"  # documentation only
 
 
+def _clean_text(text):
+    """Drop invisible format characters (BOM, zero-width and bidi marks) and trim.
+
+    A url pasted into the field can carry a leading BOM or zero-width space that str.strip
+    does not remove; that would make urlparse see no scheme and the url look non-local.
+    """
+    return "".join(ch for ch in str(text) if unicodedata.category(ch) != "Cf").strip()
+
+
 def file_url_to_path(url):
-    """The local path of a file:// url, or None for anything else."""
-    parts = urllib.parse.urlparse(str(url).strip())
-    if parts.scheme != "file" or parts.netloc:
+    """Local path of a file url or a plain path; None only for a real remote url.
+
+    Accepts file:///path, file://localhost/path, and a plain filesystem path typed
+    without a scheme. Only a genuine remote host (file://host/share, http://...) gives
+    None.
+    """
+    text = _clean_text(url)
+    if not text:
         return None
-    return Path(urllib.request.url2pathname(parts.path))
+    parts = urllib.parse.urlparse(text)
+    scheme = parts.scheme.lower()
+
+    if scheme == "file":
+        if parts.netloc and parts.netloc.lower() != "localhost":
+            return None  # file://host/share, a real remote path
+        return Path(urllib.request.url2pathname(parts.path))
+    if scheme == "":
+        return Path(text).expanduser()  # a plain path, no scheme
+    if len(scheme) == 1:
+        return Path(text)  # a Windows drive letter such as c:\... read as a scheme
+    return None  # http(s), smb, ... — not a local file
+
+
+def _strip_json_comments(text):
+    """Remove // line and /* */ block comments, leaving comments inside strings alone.
+
+    The scenario files carry // comments, and the server reads them, so the sweep must
+    too. The pass is string-aware because a file:// url inside the json contains // that
+    must not be mistaken for a comment.
+    """
+    out = []
+    i = 0
+    n = len(text)
+    in_string = False
+    escape = False
+    while i < n:
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+        elif ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] not in "\r\n":
+                i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def load_json(path):
+    """Read a json file, tolerating // and /* */ comments like the server does."""
+    text = Path(path).read_text(encoding="utf-8-sig")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return json.loads(_strip_json_comments(text))
 
 
 def _is_number(value):
@@ -191,11 +268,15 @@ def load_scenario(tsd_url):
     """Read the tsd and every rid its steps reference. Originals are only read."""
     tsd_path = file_url_to_path(tsd_url)
     if tsd_path is None:
-        raise SweepError(f"not a file:// scenario url: {tsd_url}")
+        parts = urllib.parse.urlparse(_clean_text(tsd_url))
+        raise SweepError(
+            f"not a local scenario path (scheme={parts.scheme!r}, "
+            f"host={parts.netloc!r}): {tsd_url}"
+        )
     if not tsd_path.is_file():
         raise SweepError(f"the scenario file does not exist: {tsd_path}")
     try:
-        tsd = json.loads(tsd_path.read_text(encoding="utf-8"))
+        tsd = load_json(tsd_path)
     except (OSError, json.JSONDecodeError) as e:
         raise SweepError(f"could not read the scenario {tsd_path.name}: {e}") from e
     if not isinstance(tsd, dict) or "steps" not in tsd:
@@ -212,11 +293,11 @@ def load_scenario(tsd_url):
             continue
         rid_path = file_url_to_path(url)
         if rid_path is None:
-            raise SweepError(f"a step references a non-file rid url: {url}")
+            raise SweepError(f"a step references a non-local rid url: {url}")
         if not rid_path.is_file():
             raise SweepError(f"a referenced rid does not exist: {rid_path}")
         try:
-            obj = json.loads(rid_path.read_text(encoding="utf-8"))
+            obj = load_json(rid_path)
         except (OSError, json.JSONDecodeError) as e:
             raise SweepError(f"could not read the rid {rid_path.name}: {e}") from e
         rids[url] = {"path": rid_path, "obj": obj}
