@@ -216,6 +216,7 @@ namespace Sagax::SCG {
                 AddParam(&TestStatusMessage::timestamp, Json::JsonPrimitiveParser<std::string>{}, "timestamp");
                 AddParam(&TestStatusMessage::testId, Json::JsonPrimitiveParser<std::string>{}, "test_id");
                 AddParam(&TestStatusMessage::testStatus, TestStatusParser{}, "test_status");
+                AddParamOpt(&TestStatusMessage::detail, Json::JsonPrimitiveParser<std::string>{}, "detail");
             }
         };
 
@@ -275,6 +276,8 @@ namespace Sagax::SCG {
                     AddParam(&SavedTest::Gnss::prerecord, Json::JsonPrimitiveParser<bool>{}, "prerecord_gnss");
                     AddParam(&SavedTest::Gnss::mock, Json::JsonPrimitiveParser<bool>{}, "mock_gnss");
                     AddParam(&SavedTest::Gnss::ephemerisFile, Json::JsonPrimitiveParser<std::string>{}, "gnss_ephemeris_file");
+                    AddParamDef(&SavedTest::Gnss::noise, Json::JsonPrimitiveParser<bool>{}, false, "gnss_noise");
+                    AddParamDef(&SavedTest::Gnss::noise_dBFSHz, Json::JsonPrimitiveParser<double>{}, -70.0, "gnss_noise_dBFSHz");
                 }
             };
 

@@ -9,7 +9,7 @@ only for a test; the files that exist for the test suite are under `tests/local/
 | `rid` | radio interference descriptions | the `interference` field of a tsd step, `scglint rid` |
 | `tsd` | test scenario definitions, the document a TEST_SETUP names | `scgserver`, `scglint tsd` |
 | `scenario` | scenarios, the form a rid is turned into | `scg`, `scglint scenario` |
-| `rinex` | a gnss navigation file | `gnss_ephemeris_file` of a config, `ephemerisFile` of a `GnssSpoofing` signal |
+| `rinex` | a gnss navigation file | `gnss.ephemeris_file` of a config, `ephemerisFile` of a `GnssSpoofing` signal |
 
 ## Configs
 

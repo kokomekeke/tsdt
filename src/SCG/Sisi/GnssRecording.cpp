@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <random>
+#include <span>
 #include <string>
 #include "Common/Assert.hpp"
 #include "Common/Logger.hpp"
@@ -105,6 +107,12 @@ namespace Sagax::SCG {
             engine.Open(spoofing, sampleRate_hz, duration_s, 0);
         }
 
+        // the noise is added the way GnssSpoofingGenerator adds it, from offsets drawn per block
+        bool noise = !mock && spoofing.noise;
+        Common::Assert(!noise || noiseBuffer, "gnss recording with noise but without a noise buffer");
+        std::mt19937 noiseGen(8);
+        auto noiseSigma = SCGSampleBase(std::sqrt(std::pow(10.0, spoofing.noise_dBFSHz / 10.0) * sampleRate_hz / 2.0));
+
         SSG::IO::IQFileOut<SCGSampleBase> file;
 
         SSG::Packets::SamplePacket<SCGSample> packet;
@@ -126,6 +134,11 @@ namespace Sagax::SCG {
             std::size_t nRead = 0;
             if(!mock) {
                 nRead = engine.Read(packet.data.data(), n);
+            }
+            if(noise) {
+                std::size_t offReal = std::size_t(noiseGen()) & noiseBuffer->mask;
+                std::size_t offImag = std::size_t(noiseGen()) & noiseBuffer->mask;
+                noiseBuffer->Add(offReal, offImag, 0, noiseSigma, std::span(packet.data.data(), nRead));
             }
             std::fill(
                 packet.data.begin() + std::ptrdiff_t(nRead),

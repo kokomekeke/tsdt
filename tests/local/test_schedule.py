@@ -163,4 +163,4 @@ def test_jammers_alone_are_not_counted_as_work(server, tsd_path):
 
 
 def with_ephemeris(config):
-    config["gnss_ephemeris_file"] = "ephemeris/none.rnx"
+    config.setdefault("gnss", {})["ephemeris_file"] = "ephemeris/none.rnx"

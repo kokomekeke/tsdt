@@ -14,18 +14,16 @@ these files.
 | `status_update_period_s` | yes | how often the signal status is published while nothing changes |
 | `start_ahead_s` | yes | how early the pipeline starts, its output held back until the exact time |
 | `scenario_fetch_timeout_s` | no, 2.0 | the whole exchange with the machine a tsd or rid is read from, the lookup of its name not included |
-| `gnss_ephemeris_file` | no, empty | rinex navigation file, needed by any rid with a gnss spoofer. Its ephemerides are moved to the time of the test |
 | `mock_gnss` | no, false | a gnss spoofer is replaced by silence instead of being generated |
-| `prerecord_gnss` | no, true | a gnss spoofer is recorded while the test is prepared. When false the engine generates it while the test plays, with one thread |
-| `gnss_prepare_rate` | no, 1.0 | seconds of preparation estimated for each second of a recorded gnss spoofer. A test is refused when the preparations would not finish before its start |
 | `log_mqtt` | no, true | the mqtt client logs a line for every message it sends and receives |
 | `tls_ca_file` | no | pem file of the certificates a server is checked against, see tls below |
 | `tls_cert_file` | no | pem file of the certificate this machine sends to a server, given together with `tls_key_file` |
 | `tls_key_file` | no | pem file of the private key of `tls_cert_file` |
 | `radios` | yes | the radios this machine has, see below |
 | `mqtt` | yes | broker and topics, see below |
+| `gnss` | no | the gnss spoofers, see below. Left out, every key in it takes its default |
 
-A relative `recording_directory`, `gnss_ephemeris_file` or tls file is taken from the
+A relative `recording_directory`, `gnss.ephemeris_file` or tls file is taken from the
 directory the server runs in, not from the one the config is in.
 
 ## radios
@@ -52,6 +50,22 @@ a rid only makes sense next to the config that gives the radios their ids.
 
 Nothing stops two of these topics from being the same string, and the test suite points
 the signal and error topics at one topic on purpose.
+
+## gnss
+
+| key | required | what it is |
+|---|---|---|
+| `ephemeris_file` | no, empty | rinex navigation file, needed by any rid with a gnss spoofer. Its ephemerides are moved to the time of the test |
+| `prerecord` | no, true | a gnss spoofer is recorded while the test is prepared. When false the engine generates it while the test plays, with one thread |
+| `prepare_rate` | no, 1.0 | seconds of preparation estimated for each second of a recorded gnss spoofer. A test is refused when the preparations would not finish before its start |
+| `noise` | no, false | white noise over the whole sample rate is added to a gnss spoofer, recorded or not. A mocked spoofer stays silent |
+| `noise_dBFSHz` | no, -70.0 | the density of that noise in dBFS/Hz, see below |
+
+A sample of magnitude 1 is full scale, 0 dBFS, the largest value the radio's converter
+takes. dBFS/Hz is the noise power in one hz relative to that, so white noise of `d` dBFS/Hz
+over the sample rate `fs` has the power `d + 10*log10(fs)` dBFS, split evenly over the real
+and the imaginary part. -70 dBFS/Hz is the noise the gnss engine added on its own at
+20 MHz: a standard deviation of 1 in each part, 3 dBFS in all.
 
 ## tls
 

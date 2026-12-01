@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <chrono>
+#include "SCG/Utility/NoiseBuffer.hpp"
 
 #ifdef HAVE_USRP
 #include "SSG/Radio/Usrp/UsrpB200.hpp"
@@ -55,6 +56,9 @@ namespace Sagax::SCG {
         // if they changed
         bool radioDoLog;
         std::chrono::milliseconds radioLogInterval;
+
+        // the normals the noise of the generators is read from, shared by all of them
+        std::unique_ptr<NoiseBuffer> noiseBuffer = std::make_unique<NoiseBuffer>(1 << 14, 8);
     };
 
 }

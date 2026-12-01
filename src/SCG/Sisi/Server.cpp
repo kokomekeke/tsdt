@@ -285,7 +285,7 @@ namespace Sagax::SCG::Server {
         if(playingPart.has_value()) {
             StopPipeline();
         }
-        scheduler.SetFailed(*test);
+        scheduler.SetFailed(*test, "stopped by INT_STOP");
         Common::Logger::Info(lh, "playback stopped: {}", testId);
         // a setup with the same id may follow in the same batch of commands
         scheduler.EraseFinished();
@@ -320,8 +320,9 @@ namespace Sagax::SCG::Server {
     void Server::FinishPreparation(ScheduledTest &test) {
         std::string error = preparation.get();
         if(!error.empty()) {
-            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("could not prepare test \"{}\": {}", test.testId, error));
-            scheduler.SetFailed(test);
+            std::string reason = std::format("could not prepare test \"{}\": {}", test.testId, error);
+            PublishLog(SessionLogMessage::Severity::error, test.testId, reason);
+            scheduler.SetFailed(test, reason);
             return;
         }
         scheduler.SetReady(test);
@@ -351,15 +352,17 @@ namespace Sagax::SCG::Server {
         auto &part = test.scenario.parts[iPart];
 
         if(now >= part.time) {
-            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("part {} of test \"{}\" missed its starting time", iPart, test.testId));
-            scheduler.SetFailed(test);
+            std::string reason = std::format("part {} of test \"{}\" missed its starting time", iPart, test.testId);
+            PublishLog(SessionLogMessage::Severity::error, test.testId, reason);
+            scheduler.SetFailed(test, reason);
             return;
         }
 
         std::string hotRadios;
         if(!radioMonitor.RadiosReady(hotRadios)) {
-            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("part {} of test \"{}\" is not started, the radios are not ready: {}", iPart, test.testId, hotRadios));
-            scheduler.SetFailed(test);
+            std::string reason = std::format("part {} of test \"{}\" is not started, the radios are not ready: {}", iPart, test.testId, hotRadios);
+            PublishLog(SessionLogMessage::Severity::error, test.testId, reason);
+            scheduler.SetFailed(test, reason);
             return;
         }
 
@@ -369,10 +372,11 @@ namespace Sagax::SCG::Server {
             ctx.Init();
         }
         catch(const std::exception &e) {
-            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("could not initialize resources for part {} of test \"{}\": {}", iPart, test.testId, e.what()));
+            std::string reason = std::format("could not initialize resources for part {} of test \"{}\": {}", iPart, test.testId, e.what());
+            PublishLog(SessionLogMessage::Severity::error, test.testId, reason);
             ctx.Dispose();
             ctx = SCG::ScenarioPipeline{};
-            scheduler.SetFailed(test);
+            scheduler.SetFailed(test, reason);
             return;
         }
 
@@ -400,7 +404,7 @@ namespace Sagax::SCG::Server {
     // called once the pipeline of the part has stopped on its own
     bool Server::FinishPart(ScheduledTest &test) {
         std::size_t iPart = playingPart.value();
-        bool failed = false;
+        std::string reason;
 
         radioMonitor.SetGainUpdates({});
         ctx.Join();
@@ -410,16 +414,16 @@ namespace Sagax::SCG::Server {
             }
         }
         catch(const std::exception &e) {
-            PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("error running the pipeline of part {} of test \"{}\": {}", iPart, test.testId, e.what()));
-            failed = true;
+            reason = std::format("error running the pipeline of part {} of test \"{}\": {}", iPart, test.testId, e.what());
+            PublishLog(SessionLogMessage::Severity::error, test.testId, reason);
         }
         ctx.Dispose();
         ctx = SCG::ScenarioPipeline{};
         playingPart.reset();
         ClearSignalEvents();
 
-        if(failed) {
-            scheduler.SetFailed(test);
+        if(!reason.empty()) {
+            scheduler.SetFailed(test, reason);
             return false;
         }
         Common::Logger::Info(lh, "part {} of test \"{}\" finished", iPart, test.testId);
@@ -438,8 +442,9 @@ namespace Sagax::SCG::Server {
                 if(playingPart.has_value()) {
                     StopPipeline();
                 }
-                PublishLog(SessionLogMessage::Severity::error, test.testId, std::format("test \"{}\" was not authorized by its starting time", test.testId));
-                scheduler.SetFailed(test);
+                std::string reason = std::format("test \"{}\" was not authorized by its starting time", test.testId);
+                PublishLog(SessionLogMessage::Severity::error, test.testId, reason);
+                scheduler.SetFailed(test, reason);
                 return;
             }
             scheduler.SetPlaying(test);
@@ -483,8 +488,9 @@ namespace Sagax::SCG::Server {
         }
         PublishLog(SessionLogMessage::Severity::error, test == nullptr ? std::nullopt : std::optional(test->testId), std::format("the radios are stopped, they are too hot: {}", hotRadios));
         if(stoppedPart.has_value()) {
-            PublishLog(SessionLogMessage::Severity::error, test->testId, std::format("part {} of test \"{}\" is stopped, the radios are not ready", stoppedPart.value(), test->testId));
-            scheduler.SetFailed(*test);
+            std::string reason = std::format("part {} of test \"{}\" is stopped, the radios are not ready", stoppedPart.value(), test->testId);
+            PublishLog(SessionLogMessage::Severity::error, test->testId, reason);
+            scheduler.SetFailed(*test, reason);
         }
     }
 
@@ -681,11 +687,17 @@ namespace Sagax::SCG::Server {
         Common::Logger::Info(lh, "validation successful");
 
         scheduler.Configure(config, pipelineConfig);
-        scheduler.onStatus = [this](const std::string &testId, TestStatusMessage::TestStatus status, std::chrono::system_clock::time_point time) {
+        scheduler.onStatus = [this](
+            const std::string &testId,
+            TestStatusMessage::TestStatus status,
+            const std::optional<std::string> &detail,
+            std::chrono::system_clock::time_point time
+        ) {
             TestStatusMessage message;
             message.timestamp = FormatIsoTime(time);
             message.testId = testId;
             message.testStatus = status;
+            message.detail = detail;
             Json::JsonIssues issues;
             Publish(config.mqtt.testLogTopic, testStatusQos, SerializeTestStatusMessage(message, issues), issues);
         };

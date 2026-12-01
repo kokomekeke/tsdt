@@ -76,6 +76,9 @@ namespace Sagax::SCG {
             Signal signal;
             std::chrono::system_clock::time_point startTime; // utc of the first sample
             std::string ephemerisFile; // rinex navigation file
+            // white noise over the whole rate is added
+            bool noise = false;
+            double noise_dBFSHz = -70.0;
             // the first waypoint is at t = 0, after the last one the position holds
             std::vector<Waypoint> trajectory;
         };

@@ -11,10 +11,6 @@ namespace Sagax::SCG {
         sampleRate = sampleRate_;
     }
 
-    double ChirpGenerator::GetSampleRate() {
-        return sampleRate;
-    }
-
     void ChirpGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
     }
 
@@ -37,7 +33,7 @@ namespace Sagax::SCG {
     void ChirpGenerator::Stop() {
     }
 
-    void ChirpGenerator::Read([[maybe_unused]] std::span<SCGSample> buf) {
+    void ChirpGenerator::Read([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
         Common::Assert(false, "chirp generator has no read");
     }
 

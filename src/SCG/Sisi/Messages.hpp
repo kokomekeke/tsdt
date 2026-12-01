@@ -64,6 +64,7 @@ namespace Sagax::SCG {
         std::string timestamp; // iso 8601, utc
         std::string testId;
         TestStatus testStatus;
+        std::optional<std::string> detail; // the reason of TEST_FAILED, omitted for other statuses
     };
 
     struct SignalStatusMessage {

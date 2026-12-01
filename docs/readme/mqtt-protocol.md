@@ -58,7 +58,15 @@ Published on the test log topic whenever a test changes state.
 | `TEST_READY` | prepared, waiting for its start time |
 | `TEST_RUNNING` | the first samples went to the radio, the timestamp is that moment |
 | `TEST_COMPLETED` | finished |
-| `TEST_FAILED` | gave up, or the `TEST_SETUP` was refused. the reason went out as a session log. a setup whose test id is already scheduled gets no status |
+| `TEST_FAILED` | gave up, or the `TEST_SETUP` was refused. a setup whose test id is already scheduled gets no status |
+
+TN5-IRD-RSG-13. `TEST_FAILED` carries the reason in `detail`. An error is also published
+as a session log with the same text. A test cancelled by `TEST_CANCEL` or stopped by
+`INT_STOP` has no session log, only the `detail`. The other statuses have no `detail`.
+
+~~~json
+{ "timestamp": "2026-09-21T14:10:00.000Z", "test_id": "1", "test_status": "TEST_FAILED", "detail": "test \"1\" missed its starting time" }
+~~~
 
 ## Signal status
 

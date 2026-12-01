@@ -379,7 +379,7 @@ def test_an_invalid_config_stops_the_tsd_from_being_looked_at(build, tmp_path):
 def gnss_config(tmp_path):
     """config.json with an ephemeris, so the spoofer rules are the only ones left"""
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
-    config["gnss_ephemeris_file"] = "ephemeris/none.rnx"
+    config.setdefault("gnss", {})["ephemeris_file"] = "ephemeris/none.rnx"
     path = tmp_path / "config-gnss.json"
     path.write_text(json.dumps(config, indent=4), encoding="utf-8")
     return path
@@ -444,7 +444,7 @@ def test_a_spoofer_without_an_ephemeris_is_reported(build, tmp_path):
     path = write_gnss(tmp_path, "gnss.json")
     code, output = lint(build, ["rid", CONFIG, path.as_uri()])
     assert code == EXIT_INVALID, output
-    assert "no gnss_ephemeris_file is configured" in output, output
+    assert "no gnss.ephemeris_file is configured" in output, output
 
 
 def test_help_and_version_succeed(build):

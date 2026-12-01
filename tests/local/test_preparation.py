@@ -2,7 +2,7 @@
 
 the suite sets mock_gnss, so a recording is silence of the right length and rate and
 the engine is never asked for anything. that is what makes the checks on the file
-cheap and what lets them run without an ephemeris. with prerecord_gnss off nothing is
+cheap and what lets them run without an ephemeris. with gnss.prerecord off nothing is
 recorded, and a mocked spoofer plays as a Zero signal instead
 """
 
@@ -20,12 +20,12 @@ DURATION_S = 0.5
 
 
 def with_ephemeris(config):
-    config["gnss_ephemeris_file"] = "ephemeris/none.rnx"
+    config.setdefault("gnss", {})["ephemeris_file"] = "ephemeris/none.rnx"
 
 
 def live(config):
     with_ephemeris(config)
-    config["prerecord_gnss"] = False
+    config.setdefault("gnss", {})["prerecord"] = False
 
 
 def test_a_spoofer_is_recorded_into_the_directory_of_its_test(server, tmp_path):
@@ -81,7 +81,7 @@ def test_a_spoofer_needs_an_ephemeris(server, tmp_path):
     sched = server()
     mark = sched.setup(tsd.as_uri(), test_id="noephemeris", seconds_ahead=600)
     message, _ = sched.expect_error(mark)
-    assert "gnss_ephemeris_file" in message, message
+    assert "gnss.ephemeris_file" in message, message
 
 
 @pytest.mark.parametrize("config_changes", [with_ephemeris, live], ids=["prerecorded", "live"])

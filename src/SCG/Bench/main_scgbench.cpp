@@ -1,5 +1,5 @@
 // times the signal generation of the scenario pipeline, the way scgserver runs it with
-// prerecord_gnss=false
+// gnss.prerecord=false
 //
 //     scgbench <ephemerisFile>
 //

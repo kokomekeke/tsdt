@@ -11,10 +11,6 @@ namespace Sagax::SCG {
         sampleRate = sampleRate_;
     }
 
-    double PulseGenerator::GetSampleRate() {
-        return sampleRate;
-    }
-
     void PulseGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
     }
 
@@ -34,7 +30,7 @@ namespace Sagax::SCG {
     void PulseGenerator::Stop() {
     }
 
-    void PulseGenerator::Read([[maybe_unused]] std::span<SCGSample> buf) {
+    void PulseGenerator::Read([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
         Common::Assert(false, "pulse generator has no read");
     }
 

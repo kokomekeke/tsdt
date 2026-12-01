@@ -2,19 +2,15 @@
 #include <chrono>
 #include <cmath>
 #include <complex>
-#include <cstdlib>
 #include <format>
-#include <limits>
 #include <numbers>
 #include <optional>
 #include <span>
 #include <thread>
 #include "Common/Assert.hpp"
-#include "Common/Ratio.hpp"
 #include "Pipeline3/PipelinePlan.hpp"
 #include "SSG/IO/IQFileOut.hpp"
 #include "SSG/Math/Math.hpp"
-#include "SSG/Resampler/Resampler.hpp"
 #include "SCG/Signal/IQFileGenerator.hpp"
 #include "ScenarioPipeline.hpp"
 
@@ -25,43 +21,25 @@ namespace Sagax::SCG {
 
     namespace {
 
-        constexpr float resamplerBandwidth = 0.9f;
-        constexpr float resamplerAttenuation = 150.f;
-
         const SCGSample zero{ SCGSampleBase(0.0), SCGSampleBase(0.0) };
 
-        // a piece of the grid of a block that is either silence or a part of one event
+        // the part of one event in a block, the rest of the block is silence on the line
         struct Segment {
-            std::int32_t iEvent; // index into ScenarioLayout::events, -1 for silence
+            std::int32_t iEvent; // index into ScenarioLayout::events
             std::int64_t iStart; // in samples of the output
             std::size_t count;
-            std::size_t inOffset; // in LinePacket::in
-            std::size_t nIn; // samples at the rate of the generator
+            std::size_t offset; // in LinePacket::samples
             bool first; // the first samples of the event
             bool last; // the last samples of the event
         };
 
-        // samples of an event the line wrote into LinePacket::block
-        struct Piece {
-            std::int32_t iEvent;
-            std::int64_t iSample; // in samples of the output
-            std::size_t offset;
-            std::size_t count;
-        };
-
         struct LinePacket {
             std::vector<Segment> segments;
-            std::vector<SCGSample> in;
-            std::vector<SCGSample> block;
-            std::vector<Piece> pieces;
-            std::int64_t iEnd; // the line has written every sample before this
+            std::vector<SCGSample> samples;
         };
 
-        // the samples [iSample, iSample + nSamples) of every channel. the grid is where the block should
-        // end, the resamplers can leave it a few samples short or long
+        // the samples [iSample, iSample + nSamples) of every channel
         struct OutputBlock {
-            std::int64_t gridStart;
-            std::int64_t gridEnd;
             std::int64_t iSample;
             std::size_t nSamples;
             std::vector<SCGSample> data;
@@ -73,27 +51,9 @@ namespace Sagax::SCG {
             std::vector<OutputBlock> outputs;
         };
 
-        // the generator of an event gives ceil(nOut / ratio) samples for nOut output samples, ratio = num / den.
-        // the output of the resampler stays within bound samples of the grid
-        struct EventRates {
-            std::uint64_t num;
-            std::uint64_t den;
-            bool resample;
-            std::size_t warmup;
-            std::int64_t bound;
-        };
-
         struct EventState {
             bool initialized = false;
             bool started = false;
-        };
-
-        // nOut * den = q * num + r with r < num
-        struct LineClock {
-            std::size_t iNext;
-            std::uint64_t q;
-            std::uint64_t r;
-            std::uint64_t nInTotal;
         };
 
         struct OutputClock {
@@ -102,26 +62,14 @@ namespace Sagax::SCG {
             std::int64_t iSample;
         };
 
+        // used by Tune
         struct LineState {
-            // used by Resample
-            std::int64_t iSample; // the next sample the line writes
-            std::unique_ptr<SSG::Resampler::Resampler<SCGSample>> resampler;
-            std::vector<SCGSample> zeros;
-
-            // used by Tune
             double phase;
             double omega;
             std::vector<SCGSample> tone;
         };
 
         struct OutputState {
-            // used by Merge. the lines add into sum, channel ic is at ic * capacity. sum[0] is sample iSum,
-            // the samples from sumEnd on are zero
-            std::vector<SCGSample> sum;
-            std::size_t capacity;
-            std::int64_t iSum;
-            std::int64_t sumEnd;
-
             // used by Sink. authorized is written by Authorize under the mutex of the sink stage
             bool transmitting;
             bool authorized;
@@ -170,7 +118,6 @@ namespace Sagax::SCG {
 
     struct ScenarioPipeline::Impl {
         ScenarioLayout layout;
-        std::vector<EventRates> eventRates;
         std::vector<EventState> eventStates;
 
         std::vector<Packet> packets;
@@ -180,7 +127,7 @@ namespace Sagax::SCG {
         // used by Clock
         std::uint64_t maxRate;
         std::vector<OutputClock> outputClocks;
-        std::vector<LineClock> lineClocks;
+        std::vector<std::size_t> lineNext; // into ScenarioLayout::Line::events
 
         std::vector<std::unique_ptr<LineState>> lineStates;
         std::vector<std::unique_ptr<OutputState>> outputStates;
@@ -226,12 +173,11 @@ namespace Sagax::SCG {
                 outputClocks[io].rate = ToMillihertz(layout.outputs[io].sampleRate);
                 maxRate = std::max(maxRate, outputClocks[io].rate);
             }
-            lineClocks.assign(layout.lines.size(), LineClock{ 0, 0, 0, 0 });
+            lineNext.assign(layout.lines.size(), 0);
 
             lineStates.clear();
             for(std::size_t il = 0; il < layout.lines.size(); ++il) {
                 auto s = std::make_unique<LineState>();
-                s->iSample = 0;
                 s->phase = 0.0;
                 s->omega = 0.0;
                 lineStates.push_back(std::move(s));
@@ -239,8 +185,6 @@ namespace Sagax::SCG {
             outputStates.clear();
             for(auto &output : layout.outputs) {
                 auto s = std::make_unique<OutputState>();
-                s->iSum = 0;
-                s->sumEnd = 0;
                 s->transmitting = false;
                 s->authorized = false;
                 s->eventsByEnd = output.events;
@@ -254,7 +198,6 @@ namespace Sagax::SCG {
         }
 
         void InitEvents() {
-            eventRates.assign(layout.events.size(), EventRates{ 1, 1, false, 0, 0 });
             eventStates = std::vector<EventState>(layout.events.size());
             if(layout.mode == ScenarioLayout::Mode::playback) {
                 for(std::size_t io = 0; io < layout.outputs.size(); ++io) {
@@ -262,79 +205,36 @@ namespace Sagax::SCG {
                         auto gen = std::make_unique<IQFileGenerator>();
                         gen->fileName = file;
                         gen->loop = false;
+                        gen->SetSampleRate(layout.outputs[io].sampleRate);
                         gen->Init(nPackets, nCpuThreads);
                         outputStates[io]->recordings.push_back(std::move(gen));
                     }
                 }
                 return;
             }
-            std::vector<std::pair<Common::Ratio, std::size_t>> warmups;
             for(std::size_t ie = 0; ie < layout.events.size(); ++ie) {
-                auto &e = layout.events[ie];
-                e.generator->Init(nPackets, nCpuThreads);
+                layout.events[ie].generator->Init(nPackets, nCpuThreads);
                 eventStates[ie].initialized = true;
-
-                std::uint64_t rateOut = ToMillihertz(layout.outputs[e.iOutput].sampleRate);
-                std::uint64_t rateIn = ToMillihertz(e.generator->GetSampleRate());
-                Common::Ratio ratio(rateOut, rateIn);
-                EventRates &er = eventRates[ie];
-                er.num = ratio.GetNumerator();
-                er.den = ratio.GetDenominator();
-                er.resample = !(ratio == Common::Ratio(1, 1));
-                if(!er.resample) {
-                    continue;
-                }
-                auto it = std::find_if(warmups.begin(), warmups.end(), [&](const auto &w) { return w.first == ratio; });
-                if(it == warmups.end()) {
-                    SSG::Resampler::Resampler<SCGSample> resampler(ratio, resamplerBandwidth, resamplerAttenuation);
-                    warmups.push_back({ ratio, resampler.GetWarmup() });
-                    it = warmups.end() - 1;
-                }
-                er.warmup = it->second;
-                // the resampler holds at most what its filters span
-                er.bound = std::int64_t(std::ceil((double(er.warmup) + 1.0) * ratio.As<double>())) + 1;
             }
         }
 
-        // the largest block of each output, and the samples a line or an output can need for it
+        // the largest block of each output
         void InitPackets() {
             std::vector<std::size_t> maxBlock(layout.outputs.size());
-            std::vector<std::int64_t> maxBound(layout.outputs.size(), 0);
             for(std::size_t io = 0; io < layout.outputs.size(); ++io) {
                 maxBlock[io] = std::size_t((scgBlockSize * outputClocks[io].rate + maxRate - 1) / maxRate);
-                for(std::size_t ie : layout.outputs[io].events) {
-                    maxBound[io] = std::max(maxBound[io], eventRates[ie].bound);
-                }
-            }
-            std::vector<std::size_t> maxIn(layout.lines.size(), 0);
-            for(std::size_t il = 0; il < layout.lines.size(); ++il) {
-                auto &line = layout.lines[il];
-                std::size_t maxWarmup = 0;
-                for(std::size_t ie : line.events) {
-                    EventRates &er = eventRates[ie];
-                    std::size_t nIn = std::size_t((maxBlock[line.iOutput] * er.den + er.num - 1) / er.num) + 1;
-                    maxIn[il] = std::max(maxIn[il], nIn);
-                    maxWarmup = std::max(maxWarmup, er.warmup);
-                }
-                lineStates[il]->zeros.assign(maxWarmup, zero);
-            }
-            for(std::size_t io = 0; io < layout.outputs.size(); ++io) {
-                auto &os = *outputStates[io];
-                os.capacity = maxBlock[io] + 2 * std::size_t(maxBound[io]);
-                os.sum.assign(layout.outputs[io].nChannels * os.capacity, zero);
             }
 
             packets = std::vector<Packet>(std::size_t(nPackets));
             for(auto &p : packets) {
                 p.lines.resize(layout.lines.size());
                 for(std::size_t il = 0; il < layout.lines.size(); ++il) {
-                    p.lines[il].in.reserve(maxIn[il]);
-                    p.lines[il].block.reserve(outputStates[layout.lines[il].iOutput]->capacity);
+                    p.lines[il].samples.reserve(maxBlock[layout.lines[il].iOutput]);
                 }
                 p.outputs.resize(layout.outputs.size());
                 for(std::size_t io = 0; io < layout.outputs.size(); ++io) {
                     std::size_t nChannels = layout.outputs[io].nChannels;
-                    p.outputs[io].data.reserve(nChannels * outputStates[io]->capacity);
+                    p.outputs[io].data.reserve(nChannels * maxBlock[io]);
                     p.outputs[io].channels.reserve(nChannels);
                 }
             }
@@ -423,7 +323,7 @@ namespace Sagax::SCG {
 
         // stages
 
-        // gives the grid of the next block of every output and the segments of the lines. every other
+        // gives the next block of every output and the segments of the lines. every other
         // stage depends on this
         void Clock(TaskContext &ctx) {
             if(AllOutputsDone()) {
@@ -444,79 +344,50 @@ namespace Sagax::SCG {
                 oc.remainder -= n * maxRate;
                 n = std::min(n, std::uint64_t(output.nSamples - oc.iSample));
 
-                ob.gridStart = oc.iSample;
-                ob.gridEnd = oc.iSample + std::int64_t(n);
-                oc.iSample = ob.gridEnd;
+                ob.iSample = oc.iSample;
+                ob.nSamples = std::size_t(n);
+                oc.iSample += std::int64_t(n);
             }
             for(std::size_t il = 0; il < layout.lines.size(); ++il) {
                 ClockLine(il, p.outputs[layout.lines[il].iOutput], p.lines[il]);
             }
         }
 
-        // the input samples the generator of event ie gives for nOut more output samples
-        std::size_t AddInput(LineClock &lc, std::size_t ie, std::uint64_t nOut) {
-            EventRates &er = eventRates[ie];
-            lc.r += nOut * er.den;
-            lc.q += lc.r / er.num;
-            lc.r %= er.num;
-            std::uint64_t nInTotal = lc.q + (lc.r > 0 ? 1 : 0);
-            std::size_t nIn = std::size_t(nInTotal - lc.nInTotal);
-            lc.nInTotal = nInTotal;
-            return nIn;
-        }
-
         void ClockLine(std::size_t il, const OutputBlock &ob, LinePacket &lp) {
             auto &line = layout.lines[il];
-            auto &lc = lineClocks[il];
+            std::size_t &iNext = lineNext[il];
+            std::int64_t iEnd = ob.iSample + std::int64_t(ob.nSamples);
             lp.segments.clear();
-            std::size_t nIn = 0;
-            std::int64_t i = ob.gridStart;
-            while(i < ob.gridEnd) {
-                if(lc.iNext >= line.events.size()) {
-                    lp.segments.push_back(Segment{ -1, i, std::size_t(ob.gridEnd - i), nIn, 0, false, false });
+            std::size_t offset = 0;
+            while(iNext < line.events.size()) {
+                std::size_t ie = line.events[iNext];
+                auto &e = layout.events[ie];
+                if(e.iStart >= iEnd) {
                     break;
                 }
-                std::size_t ie = line.events[lc.iNext];
-                auto &e = layout.events[ie];
-                if(i < e.iStart) {
-                    std::int64_t next = std::min(ob.gridEnd, e.iStart);
-                    lp.segments.push_back(Segment{ -1, i, std::size_t(next - i), nIn, 0, false, false });
-                    i = next;
-                    continue;
-                }
-                std::int64_t next = std::min(ob.gridEnd, e.iEnd);
+                std::int64_t i = std::max(ob.iSample, e.iStart);
+                std::int64_t next = std::min(iEnd, e.iEnd);
                 std::size_t count = std::size_t(next - i);
-                bool first = i == e.iStart;
-                bool last = next == e.iEnd;
-                if(first) {
-                    lc.q = 0;
-                    lc.r = 0;
-                    lc.nInTotal = 0;
+                lp.segments.push_back(Segment{ std::int32_t(ie), i, count, offset, i == e.iStart, next == e.iEnd });
+                offset += count;
+                if(next < e.iEnd) {
+                    break;
                 }
-                std::size_t nInEvent = AddInput(lc, ie, count);
-                lp.segments.push_back(Segment{ std::int32_t(ie), i, count, nIn, nInEvent, first, last });
-                nIn += nInEvent;
-                i = next;
-                if(last) {
-                    ++lc.iNext;
-                }
+                ++iNext;
             }
-            lp.in.resize(nIn);
+            lp.samples.resize(offset);
         }
 
         // io lines only
         void Read(TaskContext &ctx, std::size_t il) {
             LinePacket &lp = PacketOf(ctx).lines[il];
             for(auto &s : lp.segments) {
-                if(s.iEvent < 0) {
-                    continue;
-                }
                 SignalGenerator &gen = GeneratorOf(s.iEvent);
                 if(s.first) {
                     gen.Start();
                     eventStates[std::size_t(s.iEvent)].started = true;
                 }
-                gen.Read(std::span(lp.in).subspan(s.inOffset, s.nIn));
+                gen.Read(ctx.seq, std::span(lp.samples).subspan(s.offset, s.count));
             }
         }
 
@@ -524,15 +395,12 @@ namespace Sagax::SCG {
             LinePacket &lp = PacketOf(ctx).lines[il];
             bool startHere = layout.lines[il].workType == SignalGenerator::WorkType::cpu;
             for(auto &s : lp.segments) {
-                if(s.iEvent < 0) {
-                    continue;
-                }
                 SignalGenerator &gen = GeneratorOf(s.iEvent);
                 if(startHere && s.first) {
                     gen.Start();
                     eventStates[std::size_t(s.iEvent)].started = true;
                 }
-                gen.GenerateSequential(ctx.seq, std::span(lp.in).subspan(s.inOffset, s.nIn));
+                gen.GenerateSequential(ctx.seq, std::span(lp.samples).subspan(s.offset, s.count));
                 if(s.last) {
                     gen.Stop();
                     eventStates[std::size_t(s.iEvent)].started = false;
@@ -543,50 +411,8 @@ namespace Sagax::SCG {
         void GenerateParallel(TaskContext &ctx, std::size_t il) {
             LinePacket &lp = PacketOf(ctx).lines[il];
             for(auto &s : lp.segments) {
-                if(s.iEvent < 0) {
-                    continue;
-                }
-                GeneratorOf(s.iEvent).GenerateParallel(ctx.seq, ctx.workerId, std::span(lp.in).subspan(s.inOffset, s.nIn));
+                GeneratorOf(s.iEvent).GenerateParallel(ctx.seq, ctx.workerId, std::span(lp.samples).subspan(s.offset, s.count));
             }
-        }
-
-        // brings the input to the rate of the output. the samples go on from where the line stopped, past
-        // the end of the event they are dropped, and what the resampler did not fill of an event is zeros
-        void Resample(TaskContext &ctx, std::size_t il) {
-            LinePacket &lp = PacketOf(ctx).lines[il];
-            LineState &ls = *lineStates[il];
-            lp.block.clear();
-            lp.pieces.clear();
-            for(auto &s : lp.segments) {
-                if(s.iEvent < 0) {
-                    Common::Assert(ls.iSample == s.iStart, "silence does not start where the line stopped");
-                    ls.iSample += std::int64_t(s.count);
-                    continue;
-                }
-                auto &e = layout.events[std::size_t(s.iEvent)];
-                EventRates &er = eventRates[std::size_t(s.iEvent)];
-                std::span<const SCGSample> out = std::span<const SCGSample>(lp.in).subspan(s.inOffset, s.nIn);
-                if(er.resample) {
-                    if(s.first) {
-                        ls.resampler = std::make_unique<SSG::Resampler::Resampler<SCGSample>>(Common::Ratio(er.num, er.den), resamplerBandwidth, resamplerAttenuation);
-                        ls.resampler->Process(std::span<const SCGSample>(ls.zeros).first(er.warmup));
-                    }
-                    out = ls.resampler->Process(out);
-                }
-                std::size_t offset = lp.block.size();
-                std::int64_t iSample = ls.iSample;
-                std::size_t n = std::min(out.size(), std::size_t(e.iEnd - ls.iSample));
-                lp.block.insert(lp.block.end(), out.begin(), out.begin() + std::ptrdiff_t(n));
-                ls.iSample += std::int64_t(n);
-                if(s.last) {
-                    lp.block.resize(lp.block.size() + std::size_t(e.iEnd - ls.iSample), zero);
-                    ls.iSample = e.iEnd;
-                    ls.resampler.reset();
-                }
-                Common::Assert(std::abs(ls.iSample - (s.iStart + std::int64_t(s.count))) <= er.bound, "the resampler drifted from the grid");
-                lp.pieces.push_back(Piece{ s.iEvent, iSample, offset, lp.block.size() - offset });
-            }
-            lp.iEnd = ls.iSample;
         }
 
         // moves the events to their frequencies and amplitudes, the phase of the line is continuous
@@ -595,73 +421,50 @@ namespace Sagax::SCG {
             LineState &ls = *lineStates[il];
             auto &line = layout.lines[il];
             auto &output = layout.outputs[line.iOutput];
-            for(auto &piece : lp.pieces) {
-                auto &e = layout.events[std::size_t(piece.iEvent)];
+            for(auto &s : lp.segments) {
+                auto &e = layout.events[std::size_t(s.iEvent)];
                 double freqTune = e.frequency - output.centers[line.iChannel];
                 double omega = 2.0 * std::numbers::pi * (freqTune / output.sampleRate);
                 if(omega != ls.omega) {
                     ls.tone.clear();
                     ls.omega = omega;
                 }
-                if(ls.tone.size() < piece.count) {
+                if(ls.tone.size() < s.count) {
                     std::size_t n = ls.tone.size();
-                    ls.tone.resize(piece.count);
-                    for(std::size_t i = n; i < piece.count; ++i) {
+                    ls.tone.resize(s.count);
+                    for(std::size_t i = n; i < s.count; ++i) {
                         ls.tone[i] = SCGSample(std::polar(1.0, double(i) * omega));
                     }
                 }
-                auto out = std::span(lp.block).subspan(piece.offset, piece.count);
+                auto out = std::span(lp.samples).subspan(s.offset, s.count);
                 SCGSample p = SCGSample(std::polar(e.amplitude, ls.phase));
-                ls.phase = std::fmod(ls.phase + omega * double(piece.count), 2.0 * std::numbers::pi);
-                SSG::Math::MulV<SCGSample>(out, std::span(ls.tone.begin(), ls.tone.begin() + std::ptrdiff_t(piece.count)));
+                ls.phase = std::fmod(ls.phase + omega * double(s.count), 2.0 * std::numbers::pi);
+                SSG::Math::MulV<SCGSample>(out, std::span(ls.tone.begin(), ls.tone.begin() + std::ptrdiff_t(s.count)));
                 SSG::Math::MulC<SCGSample>(out, p);
             }
         }
 
-        // adds the lines into the sum and gives the samples that every line has written
         void Merge(TaskContext &ctx, std::size_t io) {
             Packet &p = PacketOf(ctx);
             OutputBlock &ob = p.outputs[io];
             auto &output = layout.outputs[io];
-            auto &os = *outputStates[io];
-            std::int64_t iEnd = output.lines.empty() ? ob.gridEnd : std::numeric_limits<std::int64_t>::max();
-            for(std::size_t il : output.lines) {
-                LinePacket &lp = p.lines[il];
-                std::size_t ic = layout.lines[il].iChannel;
-                for(auto &piece : lp.pieces) {
-                    std::size_t offset = std::size_t(piece.iSample - os.iSum);
-                    Common::Assert(offset + piece.count <= os.capacity, "a line is too far ahead of the others");
-                    auto sum = std::span(os.sum).subspan(ic * os.capacity + offset, piece.count);
-                    auto block = std::span(lp.block).subspan(piece.offset, piece.count);
-                    for(std::size_t i = 0; i < piece.count; ++i) {
-                        sum[i] += block[i];
-                    }
-                    os.sumEnd = std::max(os.sumEnd, piece.iSample + std::int64_t(piece.count));
-                }
-                iEnd = std::min(iEnd, lp.iEnd);
-            }
-
-            std::size_t n = std::size_t(iEnd - os.iSum);
-            ob.iSample = os.iSum;
-            ob.nSamples = n;
-            ob.data.resize(output.nChannels * n);
+            std::size_t n = ob.nSamples;
+            ob.data.assign(output.nChannels * n, zero);
             ob.channels.clear();
             for(std::size_t ic = 0; ic < output.nChannels; ++ic) {
                 ob.channels.push_back(std::span(ob.data).subspan(ic * n, n));
             }
-            if(n == 0) {
-                return;
+            for(std::size_t il : output.lines) {
+                LinePacket &lp = p.lines[il];
+                std::size_t ic = layout.lines[il].iChannel;
+                for(auto &s : lp.segments) {
+                    auto sum = std::span(ob.data).subspan(ic * n + std::size_t(s.iStart - ob.iSample), s.count);
+                    auto samples = std::span(lp.samples).subspan(s.offset, s.count);
+                    for(std::size_t i = 0; i < s.count; ++i) {
+                        sum[i] += samples[i];
+                    }
+                }
             }
-            // the samples after the block move to the front of the sum
-            std::size_t nUsed = std::size_t(std::max(os.sumEnd, iEnd) - os.iSum);
-            for(std::size_t ic = 0; ic < output.nChannels; ++ic) {
-                auto sum = std::span(os.sum).subspan(ic * os.capacity, os.capacity);
-                std::copy_n(sum.begin(), n, ob.data.begin() + std::ptrdiff_t(ic * n));
-                std::copy(sum.begin() + std::ptrdiff_t(n), sum.begin() + std::ptrdiff_t(nUsed), sum.begin());
-                std::fill(sum.begin() + std::ptrdiff_t(nUsed - n), sum.begin() + std::ptrdiff_t(nUsed), zero);
-            }
-            os.iSum = iEnd;
-            os.sumEnd = std::max(os.sumEnd, iEnd);
         }
 
         // playback mode, reads the recording of every channel at the rate of the output
@@ -669,15 +472,15 @@ namespace Sagax::SCG {
             OutputBlock &ob = PacketOf(ctx).outputs[io];
             auto &output = layout.outputs[io];
             auto &os = *outputStates[io];
-            std::size_t n = std::size_t(ob.gridEnd - ob.gridStart);
-            ob.iSample = ob.gridStart;
-            ob.nSamples = n;
+            std::size_t n = ob.nSamples;
             ob.data.resize(output.nChannels * n);
             ob.channels.clear();
             for(std::size_t ic = 0; ic < output.nChannels; ++ic) {
                 auto out = std::span(ob.data).subspan(ic * n, n);
                 if(n > 0) {
-                    os.recordings[ic]->Read(out);
+                    os.recordings[ic]->Read(ctx.seq, out);
+                    os.recordings[ic]->GenerateSequential(ctx.seq, out);
+                    os.recordings[ic]->GenerateParallel(ctx.seq, 0, out);
                 }
                 ob.channels.push_back(out);
             }
@@ -780,7 +583,6 @@ namespace Sagax::SCG {
                     }
                     prev = Pipeline3::AddStage(plan, cpuParams, { prev }, [this, il](TaskContext &ctx) { GenerateSequential(ctx, il); });
                     prev = Pipeline3::AddStage(plan, parallelParams, { prev }, [this, il](TaskContext &ctx) { GenerateParallel(ctx, il); });
-                    prev = Pipeline3::AddStage(plan, cpuParams, { prev }, [this, il](TaskContext &ctx) { Resample(ctx, il); });
                     prev = Pipeline3::AddStage(plan, cpuParams, { prev }, [this, il](TaskContext &ctx) { Tune(ctx, il); });
                     tunes.push_back(prev);
                 }

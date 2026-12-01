@@ -12,10 +12,6 @@ namespace Sagax::SCG {
         sampleRate = sampleRate_;
     }
 
-    double ToneGenerator::GetSampleRate() {
-        return sampleRate;
-    }
-
     void ToneGenerator::Init([[maybe_unused]] std::int32_t nSlots, [[maybe_unused]] std::int32_t nWorkers) {
     }
 
@@ -28,7 +24,7 @@ namespace Sagax::SCG {
     void ToneGenerator::Stop() {
     }
 
-    void ToneGenerator::Read([[maybe_unused]] std::span<SCGSample> buf) {
+    void ToneGenerator::Read([[maybe_unused]] std::int64_t seq, [[maybe_unused]] std::span<SCGSample> buf) {
         Common::Assert(false, "tone generator has no read");
     }
 

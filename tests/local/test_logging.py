@@ -2,7 +2,8 @@
 
 Both programs turn it on, so the log of a server holds one line per message in each
 direction, with the topic, the quality of service, the retain flag, the size and the
-payload. The size is always there; a payload over 256 bytes is replaced with [hidden] so
+payload. The lines are at trace level, which only the log file under logs/ takes, the
+console stops at debug. The size is always there; a payload over 256 bytes is replaced with [hidden] so
 that one line stays readable when a whole rid error goes out.
 
 Nothing else logs a payload any more. The server says what a command turned out to be
@@ -22,27 +23,27 @@ SHOWN = re.compile(LINE.format("in", r"\d+", r"\{"))
 def test_an_incoming_message_is_logged(scgserver):
     mark = scgserver.int_stop()
     scgserver.expect_error(mark)
-    assert "mqtt in [" in scgserver.log, scgserver.log
+    assert "mqtt in [" in scgserver.file_log, scgserver.file_log
 
 
 def test_an_outgoing_message_is_logged(scgserver):
     mark = scgserver.int_stop()
     # the client logs a message after it handed it on, the barrier waits for that line
     assert len(scgserver.barrier(mark)) == 1
-    assert "mqtt out [" in scgserver.log, scgserver.log
+    assert "mqtt out [" in scgserver.file_log, scgserver.file_log
 
 
 def test_the_size_is_in_the_line_of_a_payload_that_is_shown(scgserver):
     mark = scgserver.int_stop()
     scgserver.expect_error(mark)
-    assert SHOWN.search(scgserver.log), scgserver.log
+    assert SHOWN.search(scgserver.file_log), scgserver.file_log
 
 
 def test_a_short_payload_is_logged_whole(scgserver):
     """the json the test suite writes keeps a space after each colon"""
     mark = scgserver.int_stop()
     scgserver.expect_error(mark)
-    assert '"command": "INT_STOP"' in scgserver.log, scgserver.log
+    assert '"command": "INT_STOP"' in scgserver.file_log, scgserver.file_log
 
 
 def test_a_long_payload_is_hidden(scgserver, tsd_path):
@@ -62,8 +63,8 @@ def test_a_long_payload_is_hidden(scgserver, tsd_path):
     mark = scgserver.send(payload)
     scgserver.expect_no_error(mark)
     assert scgserver.wait_for_log("test scheduled: padded")
-    assert HIDDEN.search(scgserver.log), scgserver.log
-    assert filler not in scgserver.log, scgserver.log
+    assert HIDDEN.search(scgserver.file_log), scgserver.file_log
+    assert filler not in scgserver.file_log, scgserver.file_log
 
 
 def test_the_topic_and_the_quality_of_service_are_in_the_line(scgserver):
@@ -72,8 +73,8 @@ def test_the_topic_and_the_quality_of_service_are_in_the_line(scgserver):
     assert len(scgserver.barrier(mark)) == 1
     assert re.search(
         r"mqtt out \[" + re.escape(scgserver.error_log_topic) + r"\] qos 1 retain 0 \(\d+ bytes\): ",
-        scgserver.log,
-    ), scgserver.log
+        scgserver.file_log,
+    ), scgserver.file_log
 
 
 def test_log_mqtt_false_turns_the_lines_off(server):
@@ -82,8 +83,8 @@ def test_log_mqtt_false_turns_the_lines_off(server):
     instance = server(config_changes=changes)
     mark = instance.int_stop()
     assert len(instance.barrier(mark)) == 1
-    assert "mqtt in [" not in instance.log, instance.log
-    assert "mqtt out [" not in instance.log, instance.log
+    assert "mqtt in [" not in instance.file_log, instance.file_log
+    assert "mqtt out [" not in instance.file_log, instance.file_log
 
 
 def test_the_command_is_logged_by_name_without_its_payload(scgserver, tsd_path):

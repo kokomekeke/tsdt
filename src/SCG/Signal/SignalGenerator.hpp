@@ -16,7 +16,9 @@ namespace Sagax::SCG {
     // from one block to the next. GenerateParallel gets the blocks in any order, at the same time on
     // different workers, after the GenerateSequential of the same block. Stop comes in the
     // GenerateSequential of the last block, the GenerateParallel of the blocks before can come after it.
-    // Read and the generate calls can run at the same time for different blocks, so they share no state
+    // Read and the generate calls can run at the same time for different blocks, so they share no state.
+    // the samples are at the rate of the output, and a block has exactly as many as its buf, which is
+    // the same in Read and the generate calls of the block
     struct SignalGenerator {
         enum class WorkType { cpu, io };
 
@@ -25,8 +27,6 @@ namespace Sagax::SCG {
         virtual WorkType GetWorkType() = 0;
         // the rate of the output the event plays on
         virtual void SetSampleRate(double sampleRate_) = 0;
-        // the rate of the samples Read and the generate calls give, valid after Init
-        virtual double GetSampleRate() = 0;
 
         // GenerateParallel gets workerId in [0, nWorkers)
         virtual void Init(std::int32_t nSlots, std::int32_t nWorkers) = 0;
@@ -34,10 +34,9 @@ namespace Sagax::SCG {
         virtual void Start() = 0;
         virtual void Stop() = 0;
 
-        // io only, fills buf with the next samples
-        virtual void Read(std::span<SCGSample> buf) = 0;
+        // io only
+        virtual void Read(std::int64_t seq, std::span<SCGSample> buf) = 0;
         virtual void GenerateSequential(std::int64_t seq, std::span<SCGSample> buf) = 0;
-        // buf is the same as in GenerateSequential of the block
         virtual void GenerateParallel(std::int64_t seq, std::int32_t workerId, std::span<SCGSample> buf) = 0;
     };
 

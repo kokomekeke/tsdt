@@ -3,6 +3,7 @@
 #include <cstddef>
 
 namespace Sagax::SCG {
+
     using SCGSampleBase = float;
     using SCGSample = std::complex<float>;
 

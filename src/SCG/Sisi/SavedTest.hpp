@@ -10,6 +10,8 @@ namespace Sagax::SCG {
             bool prerecord;
             bool mock;
             std::string ephemerisFile;
+            bool noise;
+            double noise_dBFSHz;
         };
 
         CommandMessage::TestSetup command;
