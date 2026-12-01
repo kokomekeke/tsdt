@@ -1,0 +1,64 @@
+{
+  "metadata": {
+    "version": "1.0.0",
+    "scenario_name": "esa-l1-takeover-long",
+    "created_utc": "2026-11-24T10:00:00Z",
+    "author": "sagax",
+    "description": "10 perces, robusztus valos->szimulalt atvetel L1-en, gyorsulo uttal ~8 km-re ÉK-re"
+  },
+  "global_settings": { "duration_s": 600.0 },
+  "radio_settings": [
+    {
+      "radio_id": "r1",
+      "channels": 2,
+      "bandwidth_hz": 1920000,
+      "center_frequencies_hz": [ 1575420000, 1227600000 ],
+      "gains_db": [ 42.0, 0.0 ]              // kezdo gain (zaj+spoof egyutt, van headroom)
+    }
+  ],
+  "interference_sources": [
+    {
+      "type": "noise_jammer",                 // 1) hatarozott zaj: teljesen kitorli a valos lockot
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -4.0,
+      "start_time_s": 0.0,
+      "end_time_s": 15.0,
+      "parameters": { "span_hz": 1900000 }
+    },
+    {
+      "type": "gnss_spoofer",                 // 2) vegig szol; a zaj utan ez marad, dominansan
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -6.0,
+      "start_time_s": 0.0,
+      "end_time_s": 600.0,
+      "parameters": {
+        "constellation": "GPS",
+        "prn_list": [],
+        "trajectory": [
+          { "t": 0.0,   "latitude_deg": 47.52285, "longitude_deg": 19.06497, "altitude_m": 173.0 },
+          { "t": 90.0,  "latitude_deg": 47.52285, "longitude_deg": 19.06497, "altitude_m": 173.0 },  // 90 s ulepedes a valos helyen
+          { "t": 150.0, "latitude_deg": 47.52476, "longitude_deg": 19.06779, "altitude_m": 173.0 },  // lassu indulas (~5 m/s)
+          { "t": 240.0, "latitude_deg": 47.53111, "longitude_deg": 19.07719, "altitude_m": 172.0 },  // ~11 m/s
+          { "t": 360.0, "latitude_deg": 47.54381, "longitude_deg": 19.09600, "altitude_m": 171.0 },  // ~17 m/s
+          { "t": 480.0, "latitude_deg": 47.55906, "longitude_deg": 19.11857, "altitude_m": 170.0 },  // ~20 m/s
+          { "t": 600.0, "latitude_deg": 47.57430, "longitude_deg": 19.14114, "altitude_m": 170.0 }   // ~8 km-re ÉK-re a starttol
+        ]
+      }
+    }
+  ],
+  "gain_updates": [
+    {
+      "radio_id": "r1",
+      "channel_id": 0,
+      "step_interval_s": 1.0,
+      "values": [
+        { "t": 0.0,  "gain": 42.0 },           // zaj+spoof egyutt: ovatosabb szint (nincs clip)
+        { "t": 20.0, "gain": 48.0 }            // zaj mar lement -> a spoof-only szakasz extra dominans
+      ]
+    }
+  ]
+}

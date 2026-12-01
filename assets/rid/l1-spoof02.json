@@ -1,0 +1,53 @@
+{
+  "metadata": {
+    "version": "1.0.0",
+    "scenario_name": "esa-l1-takeover",
+    "created_utc": "2026-11-23T10:00:00Z",
+    "author": "sagax",
+    "description": "Valos -> szimulalt atvetel L1-en: rovid zaj, majd domináns spoof a valos pozíciobol"
+  },
+  "global_settings": { "duration_s": 480.0 },
+  "radio_settings": [
+    {
+      "radio_id": "r1",
+      "channels": 2,
+      "bandwidth_hz": 1920000,
+      "center_frequencies_hz": [ 1575420000, 1227600000 ],
+      "gains_db": [ 0.0, 0.0 ]              // a kalibralt, mukodo szint (40+ dB-Hz)
+    }
+  ],
+  "interference_sources": [
+    {
+      "type": "noise_jammer",                 // 1) leveri a valos lockot
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -3.0,
+      "start_time_s": 0.0,
+      "end_time_s": 10.0,
+      "parameters": { "span_hz": 2000000 }
+    },
+    {
+      "type": "gnss_spoofer",                 // 2) vegig szol, a zaj utan ez marad
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -10.0,
+      "start_time_s": 0.0,
+      "end_time_s": 480.0,
+      "parameters": {
+        "constellation": "GPS",
+        "prn_list": [],
+        "trajectory": [
+          { "t": 0.0,   "latitude_deg": 47.31685, "longitude_deg": 19.03497, "altitude_m": 173.0 },
+          { "t": 60.0,  "latitude_deg": 47.32085, "longitude_deg": 19.04497, "altitude_m": 173.0 },  // tartja a valos helyet
+          { "t": 120.0, "latitude_deg": 47.42360, "longitude_deg": 19.06620, "altitude_m": 173.0 },  // lassan elhuz
+          { "t": 300.0, "latitude_deg": 47.52800, "longitude_deg": 19.07300, "altitude_m": 173.0 },
+		  { "t": 360.0, "latitude_deg": 47.62800, "longitude_deg": 19.08300, "altitude_m": 173.0 },
+		  { "t": 420.0, "latitude_deg": 47.72800, "longitude_deg": 19.09300, "altitude_m": 173.0 }
+		]
+      }
+    }
+  ]
+}
+
