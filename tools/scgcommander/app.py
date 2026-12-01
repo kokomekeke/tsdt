@@ -445,7 +445,7 @@ class CommanderApp(App):
 
     def _unique_ublox_log_path(self):
         """Create a fresh daily binary log without overwriting an earlier capture."""
-        log_dir = Path("ublox_logs")
+        log_dir = Path(__file__).resolve().parent / "ublox_logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         date_part = datetime.datetime.now().strftime("%Y-%m-%d")
         index = 0
