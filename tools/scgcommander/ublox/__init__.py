@@ -57,6 +57,23 @@ class UBXDecoder:
                 self._raw_log_file.close()
                 self._raw_log_file = None
 
+    def restart_raw_logging(self, path: str | Path):
+        """Close the current capture and start a fresh one without stopping serial reads."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self._raw_log_lock:
+            old_file = self._raw_log_file
+            self._raw_log_file = None
+            if old_file is not None:
+                try:
+                    old_file.flush()
+                finally:
+                    old_file.close()
+            # Open while holding the same lock used by get(), so no received
+            # chunk can be written partly to the old file during rotation.
+            self._raw_log_file = path.open("xb")
+        return path
+
     def close(self):
         """Close the serial port. The reader thread closes the raw file in its finally."""
         if self._closed:

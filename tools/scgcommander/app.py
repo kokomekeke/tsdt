@@ -141,6 +141,7 @@ class CommanderApp(App):
         self.thread_id = None
         self.pick_dir = None
         self.ubx_decoder = None
+        self.ublox_raw_logging = False
         self.ublox_thread = None
         self.ublox_stop = threading.Event()
         self.ublox_row_id = 0
@@ -457,6 +458,20 @@ class CommanderApp(App):
                 return candidate
             index += 1
 
+    def _start_new_ublox_test_log(self, command, test_id):
+        """Rotate the raw u-blox capture for a newly sent test command."""
+        decoder = self.ubx_decoder
+        if not self.ublox_raw_logging or decoder is None:
+            return
+        try:
+            path = self._unique_ublox_log_path()
+            decoder.restart_raw_logging(path)
+            self.log_line(
+                f"u-blox raw log for {command} ({test_id}): {path}"
+            )
+        except Exception as e:
+            self.log_line(f"u-blox log rotation failed: {e}", "red")
+
     @on(Button.Pressed, "#ublox-connect")
     def connect_ublox(self):
         """Open the serial port and start the background reader."""
@@ -472,9 +487,6 @@ class CommanderApp(App):
 
         try:
             decoder = UBXDecoder(port)
-            if save_to_file:
-                path = self._unique_ublox_log_path()
-                decoder.start_raw_logging(path)
         except Exception as e:
             try:
                 decoder.close()
@@ -484,6 +496,7 @@ class CommanderApp(App):
             return
 
         self.ubx_decoder = decoder
+        self.ublox_raw_logging = save_to_file
         self.ublox_stop.clear()
         self.ublox_thread = threading.Thread(
             target=self._ublox_reader,
@@ -494,7 +507,7 @@ class CommanderApp(App):
         self.ublox_thread.start()
         self.log_line(f"u-blox reader started on {port}")
         if save_to_file:
-            self.log_line(f"u-blox raw binary logging: {path}")
+            self.log_line("u-blox raw binary logging enabled; a new file will start on TEST_SETUP / TEST_START")
 
     @on(Button.Pressed, "#ublox-disconnect")
     def disconnect_ublox(self):
@@ -593,7 +606,9 @@ class CommanderApp(App):
             return
         if command == "TEST_SETUP":
             self._track_setup(extras)
+            self._start_new_ublox_test_log(command, extras["test_id"])
         elif command == "TEST_START":
+            self._start_new_ublox_test_log(command, extras["test_id"])
             test = self.tests.get(extras["test_id"])
             if test is not None:
                 test.start_sent = True
