@@ -22,6 +22,7 @@ import messages
 from messages import MessageError
 from mqtt import MqttConnection
 from picker import FilePicker, path_from_file_url
+import sweep
 from sweepscreen import SweepScreen
 from ublox import UBXDecoder
 
@@ -153,6 +154,11 @@ class CommanderApp(App):
         # the test id whose raw log is open now, so a republished TEST_RUNNING does
         # not rotate the same test's capture twice
         self.ublox_logged_test = None
+        # a running sweep: the runs still to send, the delay before each next start, and
+        # the id of the run we are waiting to finish before sending the next one
+        self.sweep_queue = collections.deque()
+        self.sweep_delay = datetime.timedelta()
+        self.sweep_active_id = None
         self.mqtt = MqttConnection(
             config,
             on_message=lambda *a: self._on_app_thread(self._message, *a),
@@ -356,6 +362,10 @@ class CommanderApp(App):
         # received bytes go to their own file, named after the test.
         if msg.test_status == "TEST_RUNNING":
             self._rotate_ublox_for_test(msg.test_id)
+        # A sweep sends the next run only once the current one is done, so the runs play
+        # strictly in turn.
+        if msg.test_status in ("TEST_COMPLETED", "TEST_FAILED"):
+            self._sweep_advance(msg.test_id)
 
     def _signal_status(self, msg):
         changed = self.signal is None or self.signal.type != msg.type
@@ -687,41 +697,77 @@ class CommanderApp(App):
         url = self.query_one("#field-scenario_url", Input).value.strip()
         self.push_screen(SweepScreen(url), self._sweep_scheduled)
 
-    def _sweep_scheduled(self, runs):
-        """Send a setup/start pair for every run the sweep dialog produced.
+    def _sweep_scheduled(self, plan):
+        """Start a sweep: send the first run now, the rest as each one finishes.
 
-        Every setup goes out first, then every start, which is the order the server is
-        tested against. The start times are already spaced apart, so the server plays the
-        runs one after another; the raw log rotates on each TEST_RUNNING.
+        Each run is a TEST_SETUP immediately followed by a TEST_START for its id. The next
+        run is only set up once the current one reaches a final status, so the runs play
+        strictly one after another.
         """
-        if not runs:
+        if plan is None or not plan.runs:
             return
         if not self.connected:
             self.log_line(
-                f"sweep not sent, no connection: {len(runs)} runs prepared on disk",
+                f"sweep not sent, no connection: {len(plan.runs)} runs prepared on disk",
                 "yellow",
             )
             return
-        sent = 0
-        for run in runs:
-            extras = {
-                "scenario_url": run.scenario_url,
-                "start_time": messages.format_start_time(run.start_time),
-                "test_id": run.test_id,
-            }
-            if self._send("TEST_SETUP", extras):
-                self._track_setup(extras)
-                sent += 1
-        for run in runs:
-            if self._send("TEST_START", {"test_id": run.test_id}):
-                test = self.tests.get(run.test_id)
-                if test is not None:
-                    test.start_sent = True
-                    self._update_test_row(test)
+        if self.sweep_active_id is not None or self.sweep_queue:
+            self.log_line(
+                "a sweep is already running; cancel its tests before starting another",
+                "yellow",
+            )
+            return
+        self.sweep_queue = collections.deque(plan.runs)
+        self.sweep_delay = datetime.timedelta(minutes=plan.delay_minutes)
         self.log_line(
-            f"sweep scheduled: {sent} of {len(runs)} runs "
-            f"({runs[0].test_id} .. {runs[-1].test_id})"
+            f"sweep started: {len(plan.runs)} runs, one after another "
+            f"({plan.runs[0].test_id} .. {plan.runs[-1].test_id})"
         )
+        self._sweep_send_next(plan.first_start)
+
+    def _sweep_send_next(self, start_time):
+        """Send TEST_SETUP then TEST_START for the next queued run at start_time."""
+        if not self.sweep_queue:
+            return
+        run = self.sweep_queue.popleft()
+        extras = {
+            "scenario_url": run.scenario_url,
+            "start_time": messages.format_start_time(start_time),
+            "test_id": run.test_id,
+        }
+        if not self._send("TEST_SETUP", extras):
+            self.log_line("sweep stopped: could not send TEST_SETUP (no connection)", "yellow")
+            self._sweep_reset()
+            return
+        self._track_setup(extras)
+        if not self._send("TEST_START", {"test_id": run.test_id}):
+            self.log_line("sweep stopped: could not send TEST_START (no connection)", "yellow")
+            self._sweep_reset()
+            return
+        test = self.tests.get(run.test_id)
+        if test is not None:
+            test.start_sent = True
+            self._update_test_row(test)
+        self.sweep_active_id = run.test_id
+        self.log_line(
+            f"sweep run {run.test_id} (value {sweep.format_number(run.value)}): "
+            f"setup + start sent, {len(self.sweep_queue)} run(s) left"
+        )
+
+    def _sweep_advance(self, finished_id):
+        """A sweep run finished; schedule the next one, or report the sweep is done."""
+        if finished_id != self.sweep_active_id:
+            return
+        self.sweep_active_id = None
+        if self.sweep_queue:
+            self._sweep_send_next(_now() + self.sweep_delay)
+        else:
+            self.log_line("sweep finished: all runs played")
+
+    def _sweep_reset(self):
+        self.sweep_queue.clear()
+        self.sweep_active_id = None
 
     def _track_setup(self, extras):
         """Track a new setup unless the server already holds an active test."""

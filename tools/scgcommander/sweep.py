@@ -348,24 +348,31 @@ def make_test_id(prefix, value, index, used):
 class RunPlan:
     test_id: str
     scenario_url: str
-    start_time: datetime.datetime
     value: object
     tsd_path: Path
 
 
-def generate_runs(
-    scenario, tokens, values, out_dir, prefix, first_start, gap_minutes
-):
-    """Write one scenario copy per value and return the schedule.
+@dataclass
+class SweepPlan:
+    """What the dialog hands the app: the runs plus how to time them.
 
-    tokens is the path of the field to step. first_start is an aware datetime for the
-    first run; each later run starts gap_minutes after the one before it. Returns a list
-    of RunPlan in start order.
+    The runs play one after another. first_start is an aware datetime for the first run;
+    once a run finishes the app schedules the next one delay_minutes into the future, so
+    the server has time to prepare it.
+    """
+    runs: list
+    first_start: datetime.datetime
+    delay_minutes: float
+
+
+def generate_runs(scenario, tokens, values, out_dir, prefix):
+    """Write one scenario copy per value and return the runs, in order.
+
+    tokens is the path of the field to step. The start time of each run is decided later,
+    by the app, when it is actually sent, so there is no timing here.
     """
     if not values:
         raise SweepError("the sweep has no values")
-    if gap_minutes <= 0:
-        raise SweepError("the minutes between starts must be positive")
 
     touched = any(has_value(info["obj"], tokens) for info in scenario.rids.values())
     if not touched:
@@ -374,7 +381,6 @@ def generate_runs(
     out_dir = Path(out_dir)
     runs = []
     used_ids = set()
-    gap = datetime.timedelta(minutes=gap_minutes)
 
     for index, value in enumerate(values):
         test_id = make_test_id(prefix, value, index, used_ids)
@@ -402,8 +408,7 @@ def generate_runs(
         tsd_dest = run_dir / tsd_name
         tsd_dest.write_text(json.dumps(tsd_obj, indent=4), encoding="utf-8")
 
-        start = first_start + gap * index
-        runs.append(RunPlan(test_id, tsd_dest.as_uri(), start, value, tsd_dest))
+        runs.append(RunPlan(test_id, tsd_dest.as_uri(), value, tsd_dest))
 
     return runs
 

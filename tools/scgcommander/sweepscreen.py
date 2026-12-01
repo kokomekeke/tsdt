@@ -89,10 +89,10 @@ class SweepScreen(ModalScreen):
 
             with Horizontal(classes="sweep-row"):
                 gap = Input(
-                    placeholder="2", value="2", id="sweep-gap",
+                    placeholder="1", value="1", id="sweep-gap",
                     classes="sweep-num", compact=True,
                 )
-                gap.border_title = "minutes between starts"
+                gap.border_title = "delay before next start (min)"
                 yield gap
                 first = Input(
                     placeholder="+1m or ISO 8601", value="+1m", id="sweep-first",
@@ -203,7 +203,9 @@ class SweepScreen(ModalScreen):
         start = number("#sweep-start", "start")
         end = number("#sweep-end", "end")
         step = number("#sweep-step", "step")
-        gap = number("#sweep-gap", "minutes between starts")
+        delay = number("#sweep-gap", "delay before next start")
+        if delay <= 0:
+            raise sweep.SweepError("the delay before next start must be positive")
         values = sweep.sweep_values(start, end, step)
         if len(values) > MAX_RUNS:
             raise sweep.SweepError(f"{len(values)} runs is too many (limit {MAX_RUNS})")
@@ -218,7 +220,7 @@ class SweepScreen(ModalScreen):
         if not out_dir:
             raise sweep.SweepError("output directory is empty")
         prefix = self.query_one("#sweep-prefix", Input).value
-        return param, values, out_dir, prefix, first_start, gap
+        return param, values, out_dir, prefix, first_start, delay
 
     def _refresh(self, error=None):
         widget = self.query_one("#sweep-preview", Static)
@@ -226,7 +228,7 @@ class SweepScreen(ModalScreen):
             widget.update(Text(error, style="red"))
             return
         try:
-            param, values, out_dir, prefix, first_start, gap = self._read_form()
+            param, values, out_dir, prefix, first_start, delay = self._read_form()
         except sweep.SweepError as e:
             widget.update(Text(str(e), style="yellow"))
             return
@@ -235,26 +237,26 @@ class SweepScreen(ModalScreen):
         shown = ", ".join(sweep.format_number(v) for v in values[:PREVIEW_VALUES])
         if len(values) > PREVIEW_VALUES:
             shown += f", ... (+{len(values) - PREVIEW_VALUES} more)"
-        last_start = first_start + datetime.timedelta(minutes=gap * (len(values) - 1))
+        # rough wall-clock estimate: the first run's lead, then each run is its duration
+        # plus the delay before the next one is set up
+        now = datetime.datetime.now(datetime.timezone.utc)
+        lead_min = max(0.0, (first_start - now).total_seconds() / 60.0)
+        est_min = lead_min + len(values) * (duration / 60.0 + delay)
 
         t = Text()
         t.append(f"{len(values)} runs", style="bold")
-        t.append(f"  ({param.label})\n")
+        t.append(f"  ({param.label}), run one after another\n")
         t.append(f"values: {shown}\n", style="dim")
         t.append(
-            f"first start {_local(first_start)}, "
-            f"last start {_local(last_start)}, every {sweep.format_number(gap)} min\n",
+            f"first run starts {_local(first_start)}; each next run is set up "
+            f"{sweep.format_number(delay)} min after the previous one finishes\n",
             style="dim",
         )
         t.append(
-            f"test duration {sweep.format_number(duration)} s per run\n", style="dim"
+            f"test duration {sweep.format_number(duration)} s per run, "
+            f"~{est_min:.0f} min total\n",
+            style="dim",
         )
-        if gap * 60.0 <= duration:
-            t.append(
-                "warning: the gap is not longer than the test; runs may overlap and "
-                "be refused by the server\n",
-                style="yellow",
-            )
         t.append(f"copies written under {out_dir}", style="dim")
         widget.update(t)
 
@@ -263,9 +265,9 @@ class SweepScreen(ModalScreen):
     @on(Button.Pressed, "#sweep-go")
     def _schedule(self):
         try:
-            param, values, out_dir, prefix, first_start, gap = self._read_form()
+            param, values, out_dir, prefix, first_start, delay = self._read_form()
             runs = sweep.generate_runs(
-                self.scenario, param.tokens, values, out_dir, prefix, first_start, gap
+                self.scenario, param.tokens, values, out_dir, prefix
             )
         except sweep.SweepError as e:
             self._refresh(error=str(e))
@@ -273,7 +275,7 @@ class SweepScreen(ModalScreen):
         except OSError as e:
             self._refresh(error=f"could not write the copies: {e}")
             return
-        self.dismiss(runs)
+        self.dismiss(sweep.SweepPlan(runs, first_start, delay))
 
     @on(Button.Pressed, "#sweep-cancel")
     def action_close(self):
