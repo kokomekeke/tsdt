@@ -160,6 +160,7 @@ class CommanderApp(App):
         # TEST_START (which we do once it reports TEST_READY, not before).
         self.sweep_queue = collections.deque()
         self.sweep_duration_s = 0.0
+        self.sweep_lead_factor = sweep.PREP_LEAD_FACTOR
         self.sweep_delay = datetime.timedelta()
         self.sweep_active_id = None
         self.sweep_started = False
@@ -729,6 +730,7 @@ class CommanderApp(App):
             return
         self.sweep_queue = collections.deque(plan.runs)
         self.sweep_duration_s = plan.duration_s
+        self.sweep_lead_factor = plan.lead_factor
         self.sweep_delay = datetime.timedelta(minutes=plan.delay_minutes)
         self.sweep_active_id = None
         self.sweep_started = False
@@ -747,7 +749,9 @@ class CommanderApp(App):
         if not self.sweep_queue:
             return
         run = self.sweep_queue.popleft()
-        start_time = sweep.setup_start_time(self.sweep_duration_s, _now())
+        start_time = sweep.setup_start_time(
+            self.sweep_duration_s, _now(), self.sweep_lead_factor
+        )
         extras = {
             "scenario_url": run.scenario_url,
             "start_time": messages.format_start_time(start_time),
@@ -760,9 +764,10 @@ class CommanderApp(App):
         self._track_setup(extras)
         self.sweep_active_id = run.test_id
         self.sweep_started = False
+        plays_at = start_time.astimezone().strftime("%H:%M:%S")
         self.log_line(
             f"sweep run {run.test_id} (value {sweep.format_number(run.value)}): "
-            f"setup sent, waiting for TEST_READY, {len(self.sweep_queue)} run(s) left"
+            f"setup sent, plays at ~{plays_at}, {len(self.sweep_queue)} run(s) left"
         )
 
     def _sweep_start_ready(self, ready_id):

@@ -88,6 +88,12 @@ class SweepScreen(ModalScreen):
                 )
                 gap.border_title = "extra pause between runs (min)"
                 yield gap
+                lead = Input(
+                    placeholder="1.5", value="1.5", id="sweep-lead",
+                    classes="sweep-num", compact=True,
+                )
+                lead.border_title = "setup lead (x duration)"
+                yield lead
                 prefix = Input(
                     placeholder="gain", value="", id="sweep-prefix",
                     classes="sweep-num", compact=True,
@@ -171,7 +177,7 @@ class SweepScreen(ModalScreen):
         self._refresh()
 
     def _read_form(self):
-        """Return (param, values, out_dir, prefix, delay) or raise."""
+        """Return (param, values, out_dir, prefix, delay, lead_factor) or raise."""
         if self.scenario is None:
             raise sweep.SweepError("load a scenario first")
         label = self.query_one("#sweep-param", Select).value
@@ -194,6 +200,9 @@ class SweepScreen(ModalScreen):
         delay = number("#sweep-gap", "extra pause between runs")
         if delay < 0:
             raise sweep.SweepError("the pause between runs cannot be negative")
+        lead_factor = number("#sweep-lead", "setup lead")
+        if lead_factor <= 0:
+            raise sweep.SweepError("the setup lead must be positive")
         values = sweep.sweep_values(start, end, step)
         if len(values) > MAX_RUNS:
             raise sweep.SweepError(f"{len(values)} runs is too many (limit {MAX_RUNS})")
@@ -202,7 +211,7 @@ class SweepScreen(ModalScreen):
         if not out_dir:
             raise sweep.SweepError("output directory is empty")
         prefix = self.query_one("#sweep-prefix", Input).value
-        return param, values, out_dir, prefix, delay
+        return param, values, out_dir, prefix, delay, lead_factor
 
     def _refresh(self, error=None):
         widget = self.query_one("#sweep-preview", Static)
@@ -210,27 +219,33 @@ class SweepScreen(ModalScreen):
             widget.update(Text(error, style="red"))
             return
         try:
-            param, values, out_dir, prefix, delay = self._read_form()
+            param, values, out_dir, prefix, delay, lead_factor = self._read_form()
         except sweep.SweepError as e:
             widget.update(Text(str(e), style="yellow"))
             return
 
         duration = self.scenario.duration_s()
-        lead_s = sweep.PREP_LEAD_FACTOR * duration + sweep.PREP_LEAD_MARGIN_S
+        lead_s = lead_factor * duration + sweep.PREP_LEAD_MARGIN_S
         shown = ", ".join(sweep.format_number(v) for v in values[:PREVIEW_VALUES])
         if len(values) > PREVIEW_VALUES:
             shown += f", ... (+{len(values) - PREVIEW_VALUES} more)"
-        # a loose lower bound: playback only, plus any pause between runs. Preparation adds
-        # to each run on top of this.
-        min_min = len(values) * (duration / 60.0 + delay)
+        # each run waits its lead before playing, then plays for its duration, then the
+        # pause before the next is set up. a rough wall-clock estimate:
+        per_run_min = lead_s / 60.0 + duration / 60.0 + delay
+        est_min = len(values) * per_run_min
 
         t = Text()
         t.append(f"{len(values)} runs", style="bold")
         t.append(f"  ({param.label}), run one after another\n")
         t.append(f"values: {shown}\n", style="dim")
         t.append(
-            f"each run: TEST_SETUP (start_time set ~{sweep.format_number(lead_s)} s ahead "
-            f"so the server can prepare it), then TEST_START once it reports TEST_READY\n",
+            f"each run: TEST_SETUP (start_time ~{sweep.format_number(lead_s)} s ahead), "
+            f"TEST_START to authorize it on TEST_READY, then it plays at its start_time\n",
+            style="dim",
+        )
+        t.append(
+            f"so each run waits ~{sweep.format_number(lead_s)} s before it plays "
+            f"(it is scheduled, not stuck); lower the lead to wait less\n",
             style="dim",
         )
         t.append(
@@ -240,7 +255,7 @@ class SweepScreen(ModalScreen):
         )
         t.append(
             f"test duration {sweep.format_number(duration)} s per run, "
-            f">= ~{min_min:.0f} min total (plus preparation per run)\n",
+            f"~{est_min:.0f} min total\n",
             style="dim",
         )
         t.append(f"copies written under {out_dir}", style="dim")
@@ -251,7 +266,7 @@ class SweepScreen(ModalScreen):
     @on(Button.Pressed, "#sweep-go")
     def _schedule(self):
         try:
-            param, values, out_dir, prefix, delay = self._read_form()
+            param, values, out_dir, prefix, delay, lead_factor = self._read_form()
             runs = sweep.generate_runs(
                 self.scenario, param.tokens, values, out_dir, prefix
             )
@@ -261,7 +276,9 @@ class SweepScreen(ModalScreen):
         except OSError as e:
             self._refresh(error=f"could not write the copies: {e}")
             return
-        self.dismiss(sweep.SweepPlan(runs, self.scenario.duration_s(), delay))
+        self.dismiss(
+            sweep.SweepPlan(runs, self.scenario.duration_s(), delay, lead_factor)
+        )
 
     @on(Button.Pressed, "#sweep-cancel")
     def action_close(self):

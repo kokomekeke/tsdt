@@ -352,22 +352,25 @@ class RunPlan:
     tsd_path: Path
 
 
-# The server prepares a TEST_SETUP against its start_time: the playback start must be far
-# enough ahead for preparation to finish, or it reports the test "cannot be prepared in
-# time". Measured against the scenario duration, it needs about this many times the
-# duration of lead; a small margin is added on top. Once setup succeeds TEST_READY follows
-# quickly, and the run is actually started by a TEST_START sent then (not by start_time).
-PREP_LEAD_FACTOR = 3.0
-PREP_LEAD_MARGIN_S = 10.0
+# The server accepts a TEST_SETUP only if its start_time is at least
+# gnss_prepare_rate * duration + start_ahead_s ahead of now, or it reports the test
+# "cannot be prepared in time". It then PLAYS the run at start_time - start_ahead_s; the
+# TEST_START only authorizes it (it does not trigger playback), so start_time is what times
+# the run. gnss_prepare_rate is about 1.0 in practice, so a lead factor just above 1 is
+# enough; the default keeps a safety margin above it. A larger factor only makes the run
+# wait longer before it plays. The margin covers start_ahead_s (tens of seconds).
+PREP_LEAD_FACTOR = 1.5
+PREP_LEAD_MARGIN_S = 30.0
 
 
-def setup_start_time(duration_s, now):
+def setup_start_time(duration_s, now, factor=PREP_LEAD_FACTOR, margin_s=PREP_LEAD_MARGIN_S):
     """The start_time a TEST_SETUP should carry so the server can prepare it in time.
 
-    This is only the preparation budget; the run is actually started by a TEST_START sent
-    once it reports TEST_READY, so this does not delay playback by the full lead.
+    start_time = now + factor * duration + margin. The run plays a little before start_time
+    (by the server's start_ahead), so the lead is also how long the run waits before it
+    begins; keep factor just above the server's gnss_prepare_rate.
     """
-    lead = PREP_LEAD_FACTOR * max(float(duration_s), 0.0) + PREP_LEAD_MARGIN_S
+    lead = factor * max(float(duration_s), 0.0) + margin_s
     return now + datetime.timedelta(seconds=lead)
 
 
@@ -384,6 +387,7 @@ class SweepPlan:
     runs: list
     duration_s: float
     delay_minutes: float = 0.0
+    lead_factor: float = PREP_LEAD_FACTOR
 
 
 def generate_runs(scenario, tokens, values, out_dir, prefix):
