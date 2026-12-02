@@ -133,6 +133,7 @@ class CommanderApp(App):
         ("ctrl+s", "send", "send command"),
         ("ctrl+l", "clear_log", "clear log"),
         ("ctrl+r", "sweep", "sweep"),
+        ("ctrl+x", "sweep_cancel", "stop sweep"),
     ]
 
     def __init__(self, config):
@@ -228,6 +229,7 @@ class CommanderApp(App):
                         compact=True,
                     )
                 yield Button("sweep", id="sweep-open", compact=True)
+                yield Button("stop sweep", id="sweep-stop", compact=True)
                 yield Button("send", id="send", compact=True)
             yield Static(id="preview")
 
@@ -394,6 +396,24 @@ class CommanderApp(App):
             f"[{msg.severity}] {where}: {msg.message}",
             SEVERITY_STYLE.get(msg.severity, ""),
         )
+        # A setup the server refuses (e.g. the start_time lead is too short) is reported
+        # only as an error on the log topic, with no TEST_FAILED, so the sweep would wait
+        # forever for a TEST_READY that never comes. The refused run never gets a status, so
+        # catch its error here and stop the sweep with the reason the server gave.
+        if (
+            msg.severity == "error"
+            and self.sweep_active_id is not None
+            and msg.session_id == self.sweep_active_id
+            and not self.sweep_started
+        ):
+            test = self.tests.get(self.sweep_active_id)
+            if test is None or test.status is None:
+                self.log_line(
+                    f"sweep stopped: the server refused run {self.sweep_active_id} "
+                    f"(setup lead too short?): {msg.message}",
+                    "red",
+                )
+                self._sweep_reset()
 
     # Signal panel
 
@@ -706,6 +726,20 @@ class CommanderApp(App):
         """Open the sweep dialog, prefilled with the scenario in the editor."""
         url = self.query_one("#field-scenario_url", Input).value.strip()
         self.push_screen(SweepScreen(url), self._sweep_scheduled)
+
+    @on(Button.Pressed, "#sweep-stop")
+    def action_sweep_cancel(self):
+        """Stop a running sweep: cancel the active run and drop the queued ones."""
+        active = self.sweep_active_id
+        remaining = len(self.sweep_queue)
+        if active is None and remaining == 0:
+            self.log_line("no sweep running", "yellow")
+            return
+        if active is not None and self.connected:
+            self._send("TEST_CANCEL", {"test_id": active})
+        self._sweep_reset()
+        note = f"cancelled {active}, " if active is not None else ""
+        self.log_line(f"sweep cancelled: {note}dropped {remaining} queued run(s)", "yellow")
 
     def _sweep_scheduled(self, plan):
         """Start a sweep: set up the first run now, the rest as each one finishes.
