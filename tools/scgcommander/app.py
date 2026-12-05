@@ -1,12 +1,8 @@
-"""The terminal window of the commander.
-
-Four panels: the log, the last signal status, the tests and the command editor. The mqtt
-callbacks arrive on the paho thread and are moved to the app thread before they touch a
-widget, see _on_app_thread
-"""
+"""The terminal window of the commander."""
 
 import collections
 import datetime
+import re
 import threading
 from pathlib import Path
 from dataclasses import dataclass
@@ -15,22 +11,29 @@ from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.content import Content
+from textual.css.query import NoMatches
 from textual.scrollbar import ScrollBar, ScrollBarRender
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, DataTable, Footer, Header, Input, RichLog, Select, Static
+from textual.widgets import (
+    Button, Checkbox, DataTable, Footer, Header, Input, RichLog, Select, Static
+)
 
 import messages
 from messages import MessageError
 from mqtt import MqttConnection
 from picker import FilePicker, path_from_file_url
+import sweep
+from sweepscreen import SweepScreen
+from ublox import UBXDecoder
 
 LOG_FILE = "scgcommander.log"
-# a payload longer than this is replaced in the message log of the file
 LOG_PAYLOAD_LIMIT = 256
 TICK_S = 0.25
 
-# plain text is the default. red marks a failure, yellow something to look at
-SEVERITY_STYLE = {"error": "red", "warning": "yellow", "info": "", "debug": "dim", "trace": "dim"}
+SEVERITY_STYLE = {
+    "error": "red", "warning": "yellow", "info": "",
+    "debug": "dim", "trace": "dim"
+}
 TEST_STATUS_STYLE = {"TEST_RUNNING": "bold", "TEST_FAILED": "red"}
 
 FIELD_PLACEHOLDER = {
@@ -40,12 +43,8 @@ FIELD_PLACEHOLDER = {
 }
 
 
-# the window is drawn with ascii characters only. textual draws a few of its own that are
-# not, they are replaced here, in app.tcss (the borders) and in picker.py (the tree)
-
-
 class AsciiScrollBarRender(ScrollBarRender):
-    """The ends of the thumb are drawn as spaces instead of the partial blocks"""
+    """Render scrollbar thumbs as spaces."""
     VERTICAL_BARS = [" "] * 8
     HORIZONTAL_BARS = [" "] * 8
 
@@ -54,9 +53,7 @@ ScrollBar.renderer = AsciiScrollBarRender
 
 
 class ReflowLog(RichLog):
-    """A RichLog wraps a line once, at the width it has when the line is written. this one
-    keeps the lines and writes them again when its width changes
-    """
+    """Keep entries and redraw them when the widget width changes."""
 
     def __init__(self, max_lines, **kwargs):
         super().__init__(max_lines=max_lines, **kwargs)
@@ -81,9 +78,7 @@ class ReflowLog(RichLog):
 
 
 class TsdInput(Input):
-    """The scenario_url field. ctrl+o in it opens the tsd picker, the footer shows the key
-    only while the field has the focus
-    """
+    """Scenario URL input with Ctrl+O file picker."""
     BINDINGS = [("ctrl+o", "pick_tsd", "pick tsd")]
 
     def action_pick_tsd(self):
@@ -92,7 +87,6 @@ class TsdInput(Input):
 
 @dataclass
 class TrackedTest:
-    """A row of the test panel. start is known only for a test set up from here"""
     test_id: str
     start: datetime.datetime | None = None
     status: str | None = None
@@ -120,10 +114,10 @@ def _duration(seconds):
 
 
 def _server_time(text):
-    """The timestamps of the server are iso 8601 utc. anything else is shown as it came"""
+    """Server timestamps are ISO-8601 UTC; other values are displayed as-is."""
     try:
         t = datetime.datetime.fromisoformat(text)
-    except ValueError:
+    except (TypeError, ValueError):
         return None
     if t.tzinfo is None:
         return None
@@ -138,6 +132,8 @@ class CommanderApp(App):
         ("ctrl+q", "quit", "quit"),
         ("ctrl+s", "send", "send command"),
         ("ctrl+l", "clear_log", "clear log"),
+        ("ctrl+r", "sweep", "sweep"),
+        ("ctrl+x", "sweep_cancel", "stop sweep"),
     ]
 
     def __init__(self, config):
@@ -150,6 +146,25 @@ class CommanderApp(App):
         self.log_file = None
         self.thread_id = None
         self.pick_dir = None
+        self.ubx_decoder = None
+        self.ublox_raw_logging = False
+        self.ublox_thread = None
+        self.ublox_stop = threading.Event()
+        self.ublox_row_id = 0
+        self.ublox_row_ids = collections.deque()
+        # the test id whose raw log is open now, so a republished TEST_RUNNING does
+        # not rotate the same test's capture twice
+        self.ublox_logged_test = None
+        # a running sweep: the runs still to send, the scenario duration (for the setup
+        # start_time budget), the extra pause before the next run, and the id of the run we
+        # are waiting on. sweep_started tracks whether we have already sent that run's
+        # TEST_START (which we do once it reports TEST_READY, not before).
+        self.sweep_queue = collections.deque()
+        self.sweep_duration_s = 0.0
+        self.sweep_lead_factor = sweep.PREP_LEAD_FACTOR
+        self.sweep_delay = datetime.timedelta()
+        self.sweep_active_id = None
+        self.sweep_started = False
         self.mqtt = MqttConnection(
             config,
             on_message=lambda *a: self._on_app_thread(self._message, *a),
@@ -159,17 +174,42 @@ class CommanderApp(App):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True, icon="*")
+
         with Horizontal(id="top"):
             with Vertical(id="status"):
                 signal = Static(id="signal")
                 signal.border_title = "signal status"
                 yield signal
+
                 table = DataTable(id="tests", cursor_type="none")
                 table.border_title = "tests"
                 yield table
-            log = ReflowLog(5000, id="log", wrap=True, min_width=1, markup=False, highlight=False)
+
+                with Vertical(id="ublox"):
+                    with Horizontal(id="ublox-port"):
+                        port = Input(
+                            placeholder="/dev/ttyACM0",
+                            value="/dev/ttyACM0",
+                            id="serial-port",
+                            compact=True,
+                        )
+                        port.border_title = "serial port"
+                        yield port
+                        yield Checkbox("save to file", value=False, id="ublox-save")
+                        yield Button("connect", id="ublox-connect", compact=True)
+                        yield Button("disconnect", id="ublox-disconnect", compact=True)
+
+                    sentences = DataTable(id="sentences", cursor_type="none")
+                    sentences.border_title = "u-blox sentences"
+                    yield sentences
+
+            log = ReflowLog(
+                5000, id="log", wrap=True, min_width=1,
+                markup=False, highlight=False
+            )
             log.border_title = "log"
             yield log
+
         with Vertical(id="editor") as editor:
             editor.border_title = "command"
             with Horizontal(id="editor-row"):
@@ -182,9 +222,17 @@ class CommanderApp(App):
                 )
                 for field in ("scenario_url", "start_time", "test_id"):
                     kind = TsdInput if field == "scenario_url" else Input
-                    yield kind(placeholder=FIELD_PLACEHOLDER[field], id=f"field-{field}", classes="field", compact=True)
+                    yield kind(
+                        placeholder=FIELD_PLACEHOLDER[field],
+                        id=f"field-{field}",
+                        classes="field",
+                        compact=True,
+                    )
+                yield Button("sweep", id="sweep-open", compact=True)
+                yield Button("stop sweep", id="sweep-stop", compact=True)
                 yield Button("send", id="send", compact=True)
             yield Static(id="preview")
+
         yield Footer()
 
     def on_mount(self):
@@ -192,7 +240,10 @@ class CommanderApp(App):
         try:
             self.log_file = open(LOG_FILE, "w", encoding="utf-8")
         except OSError as e:
-            self.log_line(f"could not open {LOG_FILE}, logging to the window only: {e}", "yellow")
+            self.log_line(
+                f"could not open {LOG_FILE}, logging to the window only: {e}",
+                "yellow",
+            )
 
         table = self.query_one("#tests", DataTable)
         table.add_column("test id", key="id")
@@ -201,6 +252,10 @@ class CommanderApp(App):
         table.add_column("countdown", key="countdown")
         table.add_column("start sent", key="start_sent")
         table.add_column("status time", key="status_time")
+
+        table = self.query_one("#sentences", DataTable)
+        table.add_column("timestamp", key="timestamp")
+        table.add_column("sentence", key="sentence")
 
         c = self.config
         self.log_line(f"command topic: {c.command_topic}")
@@ -217,15 +272,23 @@ class CommanderApp(App):
         self.mqtt.start()
 
     def on_unmount(self):
+        self.ublox_stop.set()
+        if self.ubx_decoder is not None:
+            try:
+                self.ubx_decoder.close()
+            except Exception:
+                pass
+        if self.ublox_thread is not None:
+            self.ublox_thread.join(timeout=1.0)
         self.mqtt.stop()
         if self.log_file is not None:
             self.log_file.close()
             self.log_file = None
 
-    # threads and logging
+    # Threads and logging
 
     def _on_app_thread(self, fn, *args):
-        """Runs fn on the app thread. a call that comes while the app is closing is dropped"""
+        """Run fn on the app thread; drop calls made while the app is closing."""
         if threading.get_ident() == self.thread_id:
             fn(*args)
             return
@@ -250,12 +313,15 @@ class CommanderApp(App):
 
     def _file_log_mqtt(self, direction, topic, payload, qos, retain):
         shown = payload if len(payload) <= LOG_PAYLOAD_LIMIT else "[hidden]"
-        self._file_log(f"mqtt {direction} [{topic}] qos {qos} retain {int(retain)} ({len(payload)} bytes): {shown}")
+        self._file_log(
+            f"mqtt {direction} [{topic}] qos {qos} retain {int(retain)} "
+            f"({len(payload)} bytes): {shown}"
+        )
 
     def _file_log_publish(self, topic, payload, qos):
         self._on_app_thread(self._file_log_mqtt, "out", topic, payload, qos, False)
 
-    # mqtt
+    # MQTT
 
     def _connection_state(self, connected, text):
         self.connected = connected
@@ -266,7 +332,6 @@ class CommanderApp(App):
         text = payload.decode("utf-8", errors="replace")
         self._file_log_mqtt("in", topic, text, qos, retain)
 
-        # the topics may be the same, a message is tried as each kind its topic stands for
         kinds = []
         if topic == self.config.test_log_topic:
             kinds.append((messages.parse_test_status, self._test_status))
@@ -284,7 +349,10 @@ class CommanderApp(App):
                 continue
             handle(msg)
             return
-        self.log_line(f"unreadable message on {topic}: {'; '.join(errors)}: {text}", "yellow")
+        self.log_line(
+            f"unreadable message on {topic}: {'; '.join(errors)}: {text}",
+            "yellow",
+        )
 
     def _test_status(self, msg):
         test = self.tests.get(msg.test_id)
@@ -293,7 +361,23 @@ class CommanderApp(App):
         test.status = msg.test_status
         test.status_timestamp = msg.timestamp
         self._update_test_row(test)
-        self.log_line(f"test {msg.test_id}: {msg.test_status}", TEST_STATUS_STYLE.get(msg.test_status, ""))
+        self.log_line(
+            f"test {msg.test_id}: {msg.test_status}",
+            TEST_STATUS_STYLE.get(msg.test_status, ""),
+        )
+        # A sweep run is started by a TEST_START, but only once the server has prepared it
+        # and reports TEST_READY; sending it earlier makes the server reject it because it
+        # "cannot be prepared in time".
+        if msg.test_status == "TEST_READY":
+            self._sweep_start_ready(msg.test_id)
+        # A test starts playing at TEST_RUNNING; rotate the raw capture so each run's
+        # received bytes go to their own file, named after the test.
+        if msg.test_status == "TEST_RUNNING":
+            self._rotate_ublox_for_test(msg.test_id)
+        # A sweep sends the next run only once the current one is done, so the runs play
+        # strictly in turn.
+        if msg.test_status in ("TEST_COMPLETED", "TEST_FAILED"):
+            self._sweep_advance(msg.test_id)
 
     def _signal_status(self, msg):
         changed = self.signal is None or self.signal.type != msg.type
@@ -304,10 +388,34 @@ class CommanderApp(App):
             self.log_line(f"signal: {msg.type}")
 
     def _session_log(self, msg):
-        where = msg.subsystem if msg.session_id is None else f"{msg.subsystem} test {msg.session_id}"
-        self.log_line(f"[{msg.severity}] {where}: {msg.message}", SEVERITY_STYLE.get(msg.severity, ""))
+        where = (
+            msg.subsystem if msg.session_id is None
+            else f"{msg.subsystem} test {msg.session_id}"
+        )
+        self.log_line(
+            f"[{msg.severity}] {where}: {msg.message}",
+            SEVERITY_STYLE.get(msg.severity, ""),
+        )
+        # A setup the server refuses (e.g. the start_time lead is too short) is reported
+        # only as an error on the log topic, with no TEST_FAILED, so the sweep would wait
+        # forever for a TEST_READY that never comes. The refused run never gets a status, so
+        # catch its error here and stop the sweep with the reason the server gave.
+        if (
+            msg.severity == "error"
+            and self.sweep_active_id is not None
+            and msg.session_id == self.sweep_active_id
+            and not self.sweep_started
+        ):
+            test = self.tests.get(self.sweep_active_id)
+            if test is None or test.status is None:
+                self.log_line(
+                    f"sweep stopped: the server refused run {self.sweep_active_id} "
+                    f"(setup lead too short?): {msg.message}",
+                    "red",
+                )
+                self._sweep_reset()
 
-    # signal panel
+    # Signal panel
 
     def _update_signal(self):
         widget = self.query_one("#signal", Static)
@@ -316,19 +424,23 @@ class CommanderApp(App):
             return
 
         age_s = (_now() - self.signal_received).total_seconds()
-        # the server repeats the status every status_update_period_s, two missed ones make it stale
         stale = age_s > 2 * self.config.status_update_period_s
-
         t = Text()
         t.append(self.signal.type, style="bold")
         sent = _server_time(self.signal.timestamp)
-        t.append(f"\nsent {_local_date_clock(sent) if sent else self.signal.timestamp}", style="dim")
-        t.append(f"\nreceived {int(age_s)} s ago", style="yellow" if stale else "dim")
+        t.append(
+            f"\nsent {_local_date_clock(sent) if sent else self.signal.timestamp}",
+            style="dim",
+        )
+        t.append(
+            f"\nreceived {int(age_s)} s ago",
+            style="yellow" if stale else "dim",
+        )
         if stale:
             t.append("  stale", style="yellow")
         widget.update(t)
 
-    # test panel
+    # Test panel
 
     def _add_test(self, test_id):
         test = TrackedTest(test_id)
@@ -338,17 +450,15 @@ class CommanderApp(App):
         return test
 
     def _test_cells(self, test):
-        status = Text(test.status or "-", style=TEST_STATUS_STYLE.get(test.status, ""))
+        status = Text(
+            test.status or "-", style=TEST_STATUS_STYLE.get(test.status, "")
+        )
         start = _local_date_clock(test.start) if test.start else "-"
         stamp = _server_time(test.status_timestamp)
         status_time = _local_clock(stamp) if stamp else test.status_timestamp
         return (
-            test.test_id,
-            status,
-            start,
-            self._countdown(test),
-            "yes" if test.start_sent else "no",
-            status_time,
+            test.test_id, status, start, self._countdown(test),
+            "yes" if test.start_sent else "no", status_time,
         )
 
     def _countdown(self, test):
@@ -367,27 +477,198 @@ class CommanderApp(App):
             table.update_cell(test.test_id, key, value)
 
     def _tick(self):
-        table = self.query_one("#tests", DataTable)
+        # The main panels live on the base screen; a modal (the sweep dialog or the file
+        # picker) on top of them, or a teardown in progress, makes them unqueryable. The
+        # tick only refreshes those panels, so skip it rather than crash the timer.
+        if len(self.screen_stack) > 1:
+            return
+        try:
+            table = self.query_one("#tests", DataTable)
+        except NoMatches:
+            return
         for test in self.tests.values():
             table.update_cell(test.test_id, "countdown", self._countdown(test))
         self._update_signal()
         self._fit_status_column()
 
     def _fit_status_column(self):
-        """The status column is as wide as the test table with its left border and a vertical
-        scrollbar, so the table is never cut while the log shrinks. the columns of the
-        table grow with their content
-        """
         table = self.query_one("#tests", DataTable)
         width = table.virtual_size.width + 1 + table.styles.scrollbar_size_vertical
         status = self.query_one("#status")
         if status.styles.width is None or status.styles.width.value != width:
             status.styles.width = width
 
-    # command editor
+    # Command editor
 
     def _command(self):
         return self.query_one("#command", Select).value
+
+    def _unique_ublox_log_path(self, label=None):
+        """A fresh binary log that never overwrites an earlier capture.
+
+        The file name carries the test id when one is given, so each run's raw bytes land
+        in a file named after it, and an idle capture otherwise.
+        """
+        log_dir = Path(__file__).resolve().parent / "ublox_logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        date_part = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+        safe = "idle" if not label else re.sub(r"[^A-Za-z0-9._-]+", "_", str(label))
+        index = 0
+        while True:
+            suffix = "" if index == 0 else f"_{index:03d}"
+            candidate = log_dir / f"{date_part}_{safe}{suffix}.bin"
+            if not candidate.exists():
+                return candidate
+            index += 1
+
+    def _rotate_ublox_for_test(self, test_id):
+        """Open a fresh raw capture for a test that has just started running.
+
+        Driven by the TEST_RUNNING status rather than by sending a command, so a sweep
+        that sends every setup up front still rotates once per run, at the moment the run
+        actually starts. The bytes of the capture being closed are logged, which confirms
+        the previous run's raw data (including UBX/CFG frames) reached the file.
+        """
+        decoder = self.ubx_decoder
+        if not self.ublox_raw_logging or decoder is None:
+            return
+        if self.ublox_logged_test == test_id:
+            return
+        try:
+            path, closed_bytes = decoder.restart_raw_logging(
+                self._unique_ublox_log_path(test_id)
+            )
+        except Exception as e:
+            self.log_line(f"u-blox log rotation failed for {test_id}: {e}", "red")
+            return
+        self.ublox_logged_test = test_id
+        self.log_line(
+            f"u-blox raw log for test {test_id}: {path} "
+            f"(previous capture {closed_bytes} bytes)"
+        )
+
+    @on(Button.Pressed, "#ublox-connect")
+    def connect_ublox(self):
+        """Open the serial port, optionally start raw logging, then start the reader."""
+        port = self.query_one("#serial-port", Input).value.strip()
+        save_to_file = self.query_one("#ublox-save", Checkbox).value
+
+        if not port:
+            self.log_line("u-blox: serial port is empty", "yellow")
+            return
+        if self.ublox_thread is not None and self.ublox_thread.is_alive():
+            self.log_line("u-blox: already connected or still disconnecting", "yellow")
+            return
+
+        try:
+            decoder = UBXDecoder(port)
+        except Exception as e:
+            self.log_line(f"u-blox connection failed: {e}", "red")
+            return
+
+        self.ubx_decoder = decoder
+        self.ublox_raw_logging = save_to_file
+        self.ublox_logged_test = None
+        self.ublox_stop.clear()
+
+        # Open the first capture before starting the reader thread, so no
+        # serial bytes received after Connect can be missed by the raw logger.
+        if save_to_file:
+            try:
+                path = self._unique_ublox_log_path()
+                decoder.start_raw_logging(path)
+                self.log_line(f"u-blox raw logging started: {path}")
+            except Exception as e:
+                self.ublox_raw_logging = False
+                self.ubx_decoder = None
+                try:
+                    decoder.close()
+                    decoder.close_raw_log()
+                except Exception:
+                    pass
+                self.log_line(f"u-blox raw logging failed: {e}", "red")
+                return
+
+        self.ublox_thread = threading.Thread(
+            target=self._ublox_reader,
+            args=(decoder,),
+            daemon=True,
+            name="ublox-reader",
+        )
+        self.ublox_thread.start()
+        self.log_line(f"u-blox reader started on {port}")
+        if save_to_file:
+            self.log_line("u-blox raw binary logging enabled")
+
+    @on(Button.Pressed, "#ublox-disconnect")
+    def disconnect_ublox(self):
+        """Stop the reader; its finally block closes the active raw log."""
+        decoder = self.ubx_decoder
+        if decoder is None:
+            self.log_line("u-blox: not connected", "yellow")
+            return
+        self.ublox_stop.set()
+        try:
+            decoder.close()
+        except Exception as e:
+            self.log_line(f"u-blox close error: {e}", "yellow")
+        self.log_line("u-blox disconnect requested")
+
+    def _ublox_reader(self, decoder):
+        """Read decoded messages away from the Textual UI thread."""
+        try:
+            while not self.ublox_stop.is_set():
+                sentence = decoder.get(timeout=0.2)
+                if sentence is None:
+                    continue
+                self._on_app_thread(self._display_sentence, sentence)
+        except Exception as e:
+            if not self.ublox_stop.is_set():
+                self._on_app_thread(
+                    self.log_line, f"u-blox read error: {e}", "red"
+                )
+        finally:
+            try:
+                decoder.close()
+            except Exception:
+                pass
+            closed_bytes = None
+            try:
+                closed_bytes = decoder.close_raw_log()
+            except Exception:
+                pass
+            self._on_app_thread(self._ublox_disconnected, decoder, closed_bytes)
+
+    def _display_sentence(self, sentence):
+        """Append a sentence and retain only the newest 100 rows."""
+        text = str(sentence)
+        # Keep a text-log trail of UBX frames, which include the CFG messages, so the log
+        # file records them alongside the raw .bin capture. NMEA stays in the table only,
+        # to keep the text log readable.
+        if text.startswith("UBX"):
+            self._file_log(f"u-blox {text}")
+        try:
+            table = self.query_one("#sentences", DataTable)
+        except NoMatches:
+            # a modal is on top of the main screen; the frame is already logged above
+            return
+        self.ublox_row_id += 1
+        row_id = str(self.ublox_row_id)
+        timestamp = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+        table.add_row(timestamp, text, key=row_id)
+        self.ublox_row_ids.append(row_id)
+        if len(self.ublox_row_ids) > 100:
+            table.remove_row(self.ublox_row_ids.popleft())
+
+    def _ublox_disconnected(self, decoder, closed_bytes=None):
+        """Clear the active decoder only if this is still the current connection."""
+        if self.ubx_decoder is decoder:
+            self.ubx_decoder = None
+            self.ublox_raw_logging = False
+            self.ublox_logged_test = None
+        if closed_bytes is not None:
+            self.log_line(f"u-blox raw log closed ({closed_bytes} bytes)")
+        self.log_line("u-blox reader stopped", "yellow")
 
     @on(Select.Changed, "#command")
     def _show_fields(self):
@@ -407,7 +688,7 @@ class CommanderApp(App):
         widget.update(Text(messages.command_payload(command, extras), style="dim"))
 
     def _build_command(self):
-        """Reads the editor. a relative start time is resolved at the moment of the call"""
+        """Read the editor; resolve relative start time at call time."""
         command = self._command()
         extras = {}
         for field in messages.COMMANDS[command]:
@@ -437,17 +718,142 @@ class CommanderApp(App):
                 test.start_sent = True
                 self._update_test_row(test)
 
-    def _track_setup(self, extras):
-        """A setup with the id of a test the server still holds is ignored by the server, the
-        row keeps the start it has then
+    @on(Button.Pressed, "#sweep-open")
+    def _open_sweep(self):
+        self.action_sweep()
+
+    def action_sweep(self):
+        """Open the sweep dialog, prefilled with the scenario in the editor."""
+        url = self.query_one("#field-scenario_url", Input).value.strip()
+        self.push_screen(SweepScreen(url), self._sweep_scheduled)
+
+    @on(Button.Pressed, "#sweep-stop")
+    def action_sweep_cancel(self):
+        """Stop a running sweep: cancel the active run and drop the queued ones."""
+        active = self.sweep_active_id
+        remaining = len(self.sweep_queue)
+        if active is None and remaining == 0:
+            self.log_line("no sweep running", "yellow")
+            return
+        if active is not None and self.connected:
+            self._send("TEST_CANCEL", {"test_id": active})
+        self._sweep_reset()
+        note = f"cancelled {active}, " if active is not None else ""
+        self.log_line(f"sweep cancelled: {note}dropped {remaining} queued run(s)", "yellow")
+
+    def _sweep_scheduled(self, plan):
+        """Start a sweep: set up the first run now, the rest as each one finishes.
+
+        Each run is a TEST_SETUP; its TEST_START is sent only once the server reports the
+        run TEST_READY. The next run is only set up once the current one reaches a final
+        status, so the runs play strictly one after another.
         """
+        if plan is None or not plan.runs:
+            return
+        if not self.connected:
+            self.log_line(
+                f"sweep not sent, no connection: {len(plan.runs)} runs prepared on disk",
+                "yellow",
+            )
+            return
+        if self.sweep_active_id is not None or self.sweep_queue:
+            self.log_line(
+                "a sweep is already running; cancel its tests before starting another",
+                "yellow",
+            )
+            return
+        self.sweep_queue = collections.deque(plan.runs)
+        self.sweep_duration_s = plan.duration_s
+        self.sweep_lead_factor = plan.lead_factor
+        self.sweep_delay = datetime.timedelta(minutes=plan.delay_minutes)
+        self.sweep_active_id = None
+        self.sweep_started = False
+        self.log_line(
+            f"sweep started: {len(plan.runs)} runs, one after another "
+            f"({plan.runs[0].test_id} .. {plan.runs[-1].test_id})"
+        )
+        self._sweep_send_next()
+
+    def _sweep_send_next(self):
+        """Send TEST_SETUP for the next queued run; its TEST_START waits for TEST_READY.
+
+        The start_time is set far enough ahead (a multiple of the scenario duration) that
+        the server can finish preparing the run, or it would reject it as unpreparable.
+        """
+        if not self.sweep_queue:
+            return
+        run = self.sweep_queue.popleft()
+        start_time = sweep.setup_start_time(
+            self.sweep_duration_s, _now(), self.sweep_lead_factor
+        )
+        extras = {
+            "scenario_url": run.scenario_url,
+            "start_time": messages.format_start_time(start_time),
+            "test_id": run.test_id,
+        }
+        if not self._send("TEST_SETUP", extras):
+            self.log_line("sweep stopped: could not send TEST_SETUP (no connection)", "yellow")
+            self._sweep_reset()
+            return
+        self._track_setup(extras)
+        self.sweep_active_id = run.test_id
+        self.sweep_started = False
+        plays_at = start_time.astimezone().strftime("%H:%M:%S")
+        self.log_line(
+            f"sweep run {run.test_id} (value {sweep.format_number(run.value)}): "
+            f"setup sent, plays at ~{plays_at}, {len(self.sweep_queue)} run(s) left"
+        )
+
+    def _sweep_start_ready(self, ready_id):
+        """The active sweep run is prepared (TEST_READY): send its TEST_START once."""
+        if ready_id != self.sweep_active_id or self.sweep_started:
+            return
+        if not self._send("TEST_START", {"test_id": ready_id}):
+            self.log_line("sweep stopped: could not send TEST_START (no connection)", "yellow")
+            self._sweep_reset()
+            return
+        self.sweep_started = True
+        test = self.tests.get(ready_id)
+        if test is not None:
+            test.start_sent = True
+            self._update_test_row(test)
+        self.log_line(f"sweep run {ready_id}: ready, start sent")
+
+    def _sweep_advance(self, finished_id):
+        """A sweep run finished; set up the next one, or report the sweep is done."""
+        if finished_id != self.sweep_active_id:
+            return
+        self.sweep_active_id = None
+        self.sweep_started = False
+        if not self.sweep_queue:
+            self.log_line("sweep finished: all runs played")
+            return
+        delay_s = self.sweep_delay.total_seconds()
+        if delay_s > 0:
+            self.log_line(f"next sweep run in {sweep.format_number(delay_s)} s")
+            self.set_timer(delay_s, self._sweep_send_next)
+        else:
+            self._sweep_send_next()
+
+    def _sweep_reset(self):
+        self.sweep_queue.clear()
+        self.sweep_active_id = None
+        self.sweep_started = False
+
+    def _track_setup(self, extras):
+        """Track a new setup unless the server already holds an active test."""
         test_id = extras["test_id"]
         start = messages.parse_start_time(extras["start_time"])
         test = self.tests.get(test_id)
         if test is None:
             test = self._add_test(test_id)
-        elif test.status is not None and test.status not in ("TEST_COMPLETED", "TEST_FAILED"):
-            self.log_line(f"test {test_id} is already known, the server will ignore this setup", "yellow")
+        elif test.status is not None and test.status not in (
+            "TEST_COMPLETED", "TEST_FAILED"
+        ):
+            self.log_line(
+                f"test {test_id} is already known, the server will ignore this setup",
+                "yellow",
+            )
             return
         test.start = start
         test.status = None
@@ -469,27 +875,33 @@ class CommanderApp(App):
     def format_title(self, title, sub_title):
         if not sub_title:
             return Content(title)
-        return Content.assemble(Content(title), (" - ", "dim"), Content(sub_title).stylize("dim"))
+        return Content.assemble(
+            Content(title), (" - ", "dim"), Content(sub_title).stylize("dim")
+        )
 
-    # tsd picker. the url names a file of this machine, it holds for the server only when the
-    # server runs here too
+    # TSD picker
 
     def pick_tsd(self):
         start = self.pick_dir
-        current = path_from_file_url(self.query_one("#field-scenario_url", Input).value)
+        current = path_from_file_url(
+            self.query_one("#field-scenario_url", Input).value
+        )
         if current is not None and current.parent.is_dir():
             start = current.parent
         if start is None or not start.is_dir():
             start = Path.cwd()
-        self.push_screen(FilePicker(start.resolve(), "pick a tsd"), self._tsd_picked)
+        self.push_screen(
+            FilePicker(start.resolve(), "pick a tsd"), self._tsd_picked
+        )
 
     def _tsd_picked(self, path):
         if path is None:
             return
         path = Path(path).resolve()
-        # a unc path becomes file://host/..., which the server does not read
         if path.drive.startswith("\\\\"):
-            self.log_line(f"a network path cannot be sent as a file url: {path}", "yellow")
+            self.log_line(
+                f"a network path cannot be sent as a file url: {path}", "yellow"
+            )
             return
         self.pick_dir = path.parent
         field = self.query_one("#field-scenario_url", Input)
