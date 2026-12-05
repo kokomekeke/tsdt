@@ -1,0 +1,51 @@
+{
+  "metadata": {
+    "version": "1.0.0",
+    "scenario_name": "esa-l1-spoof",
+    "created_utc": "2026-11-23T10:00:00Z",
+    "author": "sagax",
+    "description": "GPS L1 C/A spoof, kabeles injektalas combineren at"
+  },
+  "global_settings": { "duration_s": 300.0 },
+  "radio_settings": [
+    {
+      "radio_id": "r1",
+      "channels": 2,                                        // Sidekiq: kotelezoen 2
+      "bandwidth_hz": 1920000,                              // egesz kHz, a kartya listajarol
+      "center_frequencies_hz": [ 1575420000, 1227600000 ], // ch0 = L1, ch1 = L2 (hasznalaton kivul)
+      "gains_db": [ 20.0, 20.0 ]                             // ch0 kezdo gain a valos jel ALATT
+    }
+  ],
+  "interference_sources": [
+    {
+      "type": "gnss_spoofer",
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -10.0,                                   // csak digitalis headroom, NEM dBm
+      "start_time_s": 0.0,
+      "end_time_s": 300.0,
+      "parameters": {
+        "constellation": "GPS",
+        "prn_list": [],                                     // KOTELEZOEN ures
+        "trajectory": [
+          { "t": 0.0,   "latitude_deg": 47.49270, "longitude_deg": 19.01580, "altitude_m": 120.0 },
+          { "t": 60.0,  "latitude_deg": 47.49270, "longitude_deg": 19.01580, "altitude_m": 120.0 },
+          { "t": 120.0, "latitude_deg": 47.49350, "longitude_deg": 19.01700, "altitude_m": 120.0 },
+          { "t": 300.0, "latitude_deg": 47.49800, "longitude_deg": 19.02400, "altitude_m": 120.0 }
+        ]
+      }
+    }
+  ],
+  "gain_updates": [
+    {
+      "radio_id": "r1",
+      "channel_id": 0,
+      "step_interval_s": 1.0,
+      "values": [
+        { "t": 0.0,  "gain": 18.0 },                        // a valos jel alatt indul
+        { "t": 30.0, "gain": 34.0 }                         // ~16 dB ramp -> atveszi a lockot
+      ]
+    }
+  ]
+}

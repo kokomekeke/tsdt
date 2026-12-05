@@ -1,0 +1,24 @@
+{
+  "name": "ESA GPS L1 Spoof",
+  "description": "## GPS L1 spoof — kabeles injektalas\n\nValos antenna + szimulalt L1 combinerrel osszegezve.",
+  "steps": [
+    {
+      "summary": "Baseline — valos fix",
+      "duration_seconds": 30,
+      "driver_instructions": "Sim OFF. Varj stabil 3D fixre a valos antennarol, jegyezd fel a pozíciot es a C/N0-kat.",
+      "interference": null
+    },
+    {
+      "summary": "L1 spoof override",
+      "duration_seconds": 310,
+      "driver_instructions": "Spoof aktiv, gain felramraz a valos jel fole. Figyeld a lock atvetelet es a pozíció elhuzasat.",
+      "interference": "FILE:///home/sagax/sgx/scg/assets/rid/l1-spoof.json"
+    },
+    {
+      "summary": "Recovery",
+      "duration_seconds": 60,
+      "driver_instructions": "Sim OFF. Merd a valos fix visszaallasi idejet (TTFF).",
+      "interference": null
+    }
+  ]
+}

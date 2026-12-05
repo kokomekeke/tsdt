@@ -1,0 +1,53 @@
+{
+  "metadata": {
+    "version": "1.0.0",
+    "scenario_name": "esa-l1-slow-takeover",
+    "created_utc": "2026-11-27T10:00:00Z",
+    "author": "sagax",
+    "description": "Lassu, egyenletes gain-ramp 5->25 dB, majd lassu tavolodas 47.350000N/19.100000E-ig"
+  },
+  "global_settings": { "duration_s": 600.0 },
+  "radio_settings": [
+    {
+      "radio_id": "r1",
+      "channels": 2,
+      "bandwidth_hz": 1920000,
+      "center_frequencies_hz": [ 1575420000, 1227600000 ],
+      "gains_db": [ 5.0, 0.0 ]
+    }
+  ],
+  "interference_sources": [
+    {
+      "type": "gnss_spoofer",
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -6.0,
+      "start_time_s": 0.0,
+      "end_time_s": 600.0,
+      "parameters": {
+        "constellation": "GPS",
+        "prn_list": [],
+        "trajectory": [
+          { "t": 0.0,   "latitude_deg": 47.313668, "longitude_deg": 19.039000, "altitude_m": 180.0 },
+          { "t": 240.0, "latitude_deg": 47.313668, "longitude_deg": 19.039000, "altitude_m": 180.0 },
+          { "t": 300.0, "latitude_deg": 47.315848, "longitude_deg": 19.042660, "altitude_m": 180.0 },
+          { "t": 390.0, "latitude_deg": 47.321661, "longitude_deg": 19.052420, "altitude_m": 180.0 },
+          { "t": 480.0, "latitude_deg": 47.331834, "longitude_deg": 19.069500, "altitude_m": 180.0 },
+          { "t": 600.0, "latitude_deg": 47.350000, "longitude_deg": 19.100000, "altitude_m": 180.0 }
+        ]
+      }
+    }
+  ],
+  "gain_updates": [
+    {
+      "radio_id": "r1",
+      "channel_id": 0,
+      "step_interval_s": 1.0,
+      "values": [
+        { "t": 0.0,   "gain": 5.0 },
+        { "t": 240.0, "gain": 25.0 }
+      ]
+    }
+  ]
+}

@@ -10,3 +10,4 @@ venv/
 /package/
 /logs/
 output/
+*.log

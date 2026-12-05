@@ -1,0 +1,53 @@
+{
+  "metadata": {
+    "version": "1.0.0",
+    "scenario_name": "esa-l1-takeover",
+    "created_utc": "2026-11-24T10:00:00Z",
+    "author": "sagax",
+    "description": "Valos -> szimulalt atvetel L1-en, kerek vegpont 47.350000N/19.100000E"
+  },
+  "global_settings": { "duration_s": 480.0 },
+  "radio_settings": [
+    {
+      "radio_id": "r1",
+      "channels": 2,
+      "bandwidth_hz": 1920000,
+      "center_frequencies_hz": [ 1575420000, 1227600000 ],
+      "gains_db": [ 20.0, 0.0 ]
+    }
+  ],
+  "interference_sources": [
+    {
+      "type": "noise_jammer",
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -3.0,
+      "start_time_s": 0.0,
+      "end_time_s": 10.0,
+      "parameters": { "span_hz": 1900000 }
+    },
+    {
+      "type": "gnss_spoofer",
+      "radio_id": "r1",
+      "channel_id": 0,
+      "center_frequency_hz": 1575420000,
+      "power_dbm": -8.0,
+      "start_time_s": 0.0,
+      "end_time_s": 480.0,
+      "parameters": {
+        "constellation": "GPS",
+        "prn_list": [],
+        "trajectory": [
+          { "t": 0.0,   "latitude_deg": 47.313668, "longitude_deg": 19.039000, "altitude_m": 180.0 },
+          { "t": 90.0,  "latitude_deg": 47.314668, "longitude_deg": 19.039000, "altitude_m": 180.0 },
+          { "t": 120.0, "latitude_deg": 47.315395, "longitude_deg": 19.040220, "altitude_m": 180.0 },
+          { "t": 180.0, "latitude_deg": 47.320575, "longitude_deg": 19.043880, "altitude_m": 180.0 },
+          { "t": 260.0, "latitude_deg": 47.328661, "longitude_deg": 19.052420, "altitude_m": 180.0 },
+          { "t": 360.0, "latitude_deg": 47.340834, "longitude_deg": 19.069500, "altitude_m": 180.0 },
+          { "t": 480.0, "latitude_deg": 47.360000, "longitude_deg": 19.100000, "altitude_m": 180.0 }
+        ]
+      }
+    }
+  ]
+}
