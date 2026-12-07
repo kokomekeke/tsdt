@@ -4,6 +4,8 @@ import argparse
 import re
 from collections import defaultdict
 
+import ublox_parse
+
 
 def coordinate(value, direction):
     """NMEA koordináta -> decimális fok."""
@@ -84,6 +86,15 @@ def new_record():
 
 
 def process_file(filename):
+    """Pick the data source: UBX frames when the capture has them, else NMEA."""
+    with open(filename, "rb") as f:
+        data = f.read()
+    if ublox_parse.has_ubx(data):
+        return ublox_parse.ubx_records(data)
+    return _process_nmea(filename)
+
+
+def _process_nmea(filename):
 
     records = {}
 
@@ -308,7 +319,7 @@ def format_satellites(satellites):
         f"{sat_id}:{snr}"
         for sat_id, snr in sorted(
             satellites.items(),
-            key=lambda item: int(item[0])
+            key=lambda item: ublox_parse.sat_sort_key(item[0])
         )
     )
 
@@ -359,18 +370,18 @@ def export_txt(records, filename):
             used_ids = ",".join(
                 sorted(
                     rec["used_ids"],
-                    key=int
+                    key=ublox_parse.sat_sort_key
                 )
             ) or "-"
 
             f.write(
                 f"{date:10} "
-                f"{time:12} "
+                f"{time!s:12} "
                 f"{lat:13} "
                 f"{lon:13} "
-                f"{alt:7} "
-                f"{fix:3} "
-                f"{used:4} "
+                f"{alt!s:7} "
+                f"{fix!s:3} "
+                f"{used!s:4} "
                 f"{str(visible):7} "
                 f"{satellites}\n"
             )
@@ -378,6 +389,13 @@ def export_txt(records, filename):
             if rec["used_ids"]:
                 f.write(
                     f"  USED: {used_ids}\n"
+                )
+
+            # DOP is only present in UBX captures (NAV-DOP).
+            if rec.get("pdop") is not None:
+                f.write(
+                    f"  DOP:  p={rec['pdop']:.2f} "
+                    f"h={rec['hdop']:.2f} v={rec['vdop']:.2f}\n"
                 )
 
 

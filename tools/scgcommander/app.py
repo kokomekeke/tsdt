@@ -148,6 +148,7 @@ class CommanderApp(App):
         self.pick_dir = None
         self.ubx_decoder = None
         self.ublox_raw_logging = False
+        self.ublox_ubx = False
         self.ublox_thread = None
         self.ublox_stop = threading.Event()
         self.ublox_row_id = 0
@@ -196,6 +197,7 @@ class CommanderApp(App):
                         port.border_title = "serial port"
                         yield port
                         yield Checkbox("save to file", value=False, id="ublox-save")
+                        yield Checkbox("enable UBX", value=False, id="ublox-ubx")
                         yield Button("connect", id="ublox-connect", compact=True)
                         yield Button("disconnect", id="ublox-disconnect", compact=True)
 
@@ -503,23 +505,37 @@ class CommanderApp(App):
     def _command(self):
         return self.query_one("#command", Select).value
 
-    def _unique_ublox_log_path(self, label=None):
-        """A fresh binary log that never overwrites an earlier capture.
+    def _ublox_log_paths(self, label=None):
+        """Fresh capture path(s) that never overwrite an earlier one.
 
-        The file name carries the test id when one is given, so each run's raw bytes land
-        in a file named after it, and an idle capture otherwise.
+        The file name carries the test id when one is given (an idle capture otherwise). In
+        UBX mode the capture is split into three folders, nmea/ ubx/ combined/; otherwise a
+        single combined file goes directly in ublox_logs/. Returns a {stream: path} mapping.
         """
-        log_dir = Path(__file__).resolve().parent / "ublox_logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
+        base = Path(__file__).resolve().parent / "ublox_logs"
         date_part = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
         safe = "idle" if not label else re.sub(r"[^A-Za-z0-9._-]+", "_", str(label))
+        if self.ublox_ubx:
+            dirs = {"nmea": base / "nmea", "ubx": base / "ubx", "combined": base / "combined"}
+        else:
+            dirs = {"combined": base}
         index = 0
         while True:
             suffix = "" if index == 0 else f"_{index:03d}"
-            candidate = log_dir / f"{date_part}_{safe}{suffix}.bin"
-            if not candidate.exists():
-                return candidate
+            candidates = {
+                name: d / f"{date_part}_{safe}{suffix}.bin" for name, d in dirs.items()
+            }
+            if not any(p.exists() for p in candidates.values()):
+                return candidates
             index += 1
+
+    def _enable_ubx(self, decoder):
+        """Turn on the UBX messages on the receiver; log the outcome, never raise."""
+        try:
+            n = decoder.enable_messages()
+            self.log_line(f"u-blox: enabled {n} UBX message types (RAM)")
+        except Exception as e:
+            self.log_line(f"u-blox: could not enable UBX messages: {e}", "yellow")
 
     def _rotate_ublox_for_test(self, test_id):
         """Open a fresh raw capture for a test that has just started running.
@@ -534,17 +550,21 @@ class CommanderApp(App):
             return
         if self.ublox_logged_test == test_id:
             return
+        paths = self._ublox_log_paths(test_id)
         try:
-            path, closed_bytes = decoder.restart_raw_logging(
-                self._unique_ublox_log_path(test_id)
-            )
+            old = decoder.restart_raw_logging(paths)
         except Exception as e:
             self.log_line(f"u-blox log rotation failed for {test_id}: {e}", "red")
             return
         self.ublox_logged_test = test_id
+        # Re-send the UBX enables at the start of each run, in case the receiver dropped them.
+        if self.ublox_ubx:
+            self._enable_ubx(decoder)
+        prev = (old or {}).get("combined", 0)
+        where = paths["combined"].parent.parent if self.ublox_ubx else paths["combined"]
         self.log_line(
-            f"u-blox raw log for test {test_id}: {path} "
-            f"(previous capture {closed_bytes} bytes)"
+            f"u-blox raw log for test {test_id}: {where} "
+            f"(previous capture {prev} bytes)"
         )
 
     @on(Button.Pressed, "#ublox-connect")
@@ -552,6 +572,7 @@ class CommanderApp(App):
         """Open the serial port, optionally start raw logging, then start the reader."""
         port = self.query_one("#serial-port", Input).value.strip()
         save_to_file = self.query_one("#ublox-save", Checkbox).value
+        ubx_mode = self.query_one("#ublox-ubx", Checkbox).value
 
         if not port:
             self.log_line("u-blox: serial port is empty", "yellow")
@@ -568,6 +589,7 @@ class CommanderApp(App):
 
         self.ubx_decoder = decoder
         self.ublox_raw_logging = save_to_file
+        self.ublox_ubx = ubx_mode
         self.ublox_logged_test = None
         self.ublox_stop.clear()
 
@@ -575,9 +597,10 @@ class CommanderApp(App):
         # serial bytes received after Connect can be missed by the raw logger.
         if save_to_file:
             try:
-                path = self._unique_ublox_log_path()
-                decoder.start_raw_logging(path)
-                self.log_line(f"u-blox raw logging started: {path}")
+                paths = self._ublox_log_paths()
+                decoder.start_raw_logging(paths)
+                started = paths["combined"].parent.parent if ubx_mode else paths["combined"]
+                self.log_line(f"u-blox raw logging started: {started}")
             except Exception as e:
                 self.ublox_raw_logging = False
                 self.ubx_decoder = None
@@ -599,6 +622,8 @@ class CommanderApp(App):
         self.log_line(f"u-blox reader started on {port}")
         if save_to_file:
             self.log_line("u-blox raw binary logging enabled")
+        if ubx_mode:
+            self._enable_ubx(decoder)
 
     @on(Button.Pressed, "#ublox-disconnect")
     def disconnect_ublox(self):
@@ -643,9 +668,10 @@ class CommanderApp(App):
         """Append a sentence and retain only the newest 100 rows."""
         text = str(sentence)
         # Keep a text-log trail of UBX frames, which include the CFG messages, so the log
-        # file records them alongside the raw .bin capture. NMEA stays in the table only,
-        # to keep the text log readable.
-        if text.startswith("UBX"):
+        # file records them alongside the raw .bin capture. NMEA stays in the table only, and
+        # the bulky RXM raw-measurement frames are left to the .bin, to keep the text log
+        # readable.
+        if text.startswith("UBX") and not text.startswith("UBX RXM"):
             self._file_log(f"u-blox {text}")
         try:
             table = self.query_one("#sentences", DataTable)
@@ -665,9 +691,11 @@ class CommanderApp(App):
         if self.ubx_decoder is decoder:
             self.ubx_decoder = None
             self.ublox_raw_logging = False
+            self.ublox_ubx = False
             self.ublox_logged_test = None
-        if closed_bytes is not None:
-            self.log_line(f"u-blox raw log closed ({closed_bytes} bytes)")
+        if closed_bytes:
+            summary = ", ".join(f"{name} {n}" for name, n in closed_bytes.items())
+            self.log_line(f"u-blox raw log closed ({summary} bytes)")
         self.log_line("u-blox reader stopped", "yellow")
 
     @on(Select.Changed, "#command")

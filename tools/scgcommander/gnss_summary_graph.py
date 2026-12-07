@@ -21,6 +21,8 @@ import csv
 from datetime import datetime
 from pathlib import Path
 
+import ublox_parse
+
 
 def coordinate(value, direction):
     """Convert NMEA degrees/minutes to decimal degrees."""
@@ -62,6 +64,14 @@ def new_record():
 
 
 def process_file(filename):
+    with open(filename, "rb") as f:
+        data = f.read()
+    if ublox_parse.has_ubx(data):
+        return ublox_parse.ubx_records(data)
+    return _process_nmea(filename)
+
+
+def _process_nmea(filename):
     records = {}
     current_time = None
     gsv_buffer = {}
@@ -174,7 +184,7 @@ def rows_for_export(records):
     for key in sorted(records):
         rec = records[key]
         sats = rec["satellites"]
-        used_ids = sorted(rec["used_ids"], key=int)
+        used_ids = sorted(rec["used_ids"], key=ublox_parse.sat_sort_key)
         snr_values = []
         for value in sats.values():
             try:
@@ -184,7 +194,7 @@ def rows_for_export(records):
 
         rows.append({
             "date": rec["date"] or "",
-            "time": rec["time"] or nmea_time(key) or key,
+            "time": rec["time"] or (nmea_time(key) if isinstance(key, str) else None) or str(key),
             "latitude": rec["lat"],
             "longitude": rec["lon"],
             "altitude_m": _as_number(rec["alt"]),
@@ -195,12 +205,16 @@ def rows_for_export(records):
             "satellite_snr": "; ".join(
                 f"{sat_id}:{snr if snr is not None else '-'}"
                 for sat_id, snr in sorted(
-                    sats.items(), key=lambda item: int(item[0])
+                    sats.items(), key=lambda item: ublox_parse.sat_sort_key(item[0])
                 )
             ),
             "mean_snr_dbhz": (
                 sum(snr_values) / len(snr_values) if snr_values else None
             ),
+            # DOP is present only in UBX captures (NAV-DOP).
+            "pdop": rec.get("pdop"),
+            "hdop": rec.get("hdop"),
+            "vdop": rec.get("vdop"),
         })
     return rows
 
@@ -219,6 +233,7 @@ def export_csv(rows, filename):
         "date", "time", "latitude", "longitude", "altitude_m",
         "fix_quality", "satellites_used", "satellites_visible",
         "used_satellite_ids", "satellite_snr", "mean_snr_dbhz",
+        "pdop", "hdop", "vdop",
     ]
     with open(filename, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=",")
@@ -245,7 +260,7 @@ def export_excel(rows, filename):
         "Dátum", "Idő", "Szélesség", "Hosszúság", "Magasság (m)",
         "Fix minőség", "Használt műholdak", "Látható műholdak",
         "Használt műhold ID-k", "Műhold SNR (ID:dBHz)",
-        "Átlagos SNR (dBHz)",
+        "Átlagos SNR (dBHz)", "PDOP", "HDOP", "VDOP",
     ]
     ws.append(headers)
     for r in rows:
@@ -254,6 +269,7 @@ def export_excel(rows, filename):
             r["altitude_m"], r["fix_quality"], r["satellites_used"],
             r["satellites_visible"], r["used_satellite_ids"],
             r["satellite_snr"], r["mean_snr_dbhz"],
+            r["pdop"], r["hdop"], r["vdop"],
         ])
 
     header_fill = PatternFill("solid", fgColor="1F4E78")

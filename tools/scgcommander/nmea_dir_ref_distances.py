@@ -26,6 +26,8 @@ import re
 import sys
 from pathlib import Path
 
+import ublox_parse
+
 EARTH_RADIUS_M = 6_371_000.0
 
 # Match NMEA sentences embedded in a binary log. The checksum is optional
@@ -125,10 +127,16 @@ def parse_sentence(sentence_bytes):
 
 def extract_positions(bin_path):
     """
-    Extract one position per NMEA epoch.
-    If GGA/RMC/GLL have the same time, keep the highest-priority sentence.
+    Extract one position per epoch.
+    UBX captures use NAV-PVT positions; otherwise one NMEA position per epoch
+    (GGA/RMC/GLL, highest priority kept when they share a time).
     """
     data = bin_path.read_bytes()
+
+    # Prefer UBX NAV-PVT when the capture has UBX frames: higher precision.
+    if ublox_parse.has_ubx(data):
+        return ublox_parse.ubx_positions(data)
+
     epochs = {}
     epoch_order = []
 

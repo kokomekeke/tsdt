@@ -1,4 +1,10 @@
-"""Incremental u-blox NMEA/UBX reader with optional lossless raw capture."""
+"""Incremental u-blox NMEA/UBX reader with optional lossless raw capture.
+
+Raw capture can go to several streams at once: "combined" (every byte as received),
+"nmea" (only the NMEA sentences) and "ubx" (only the UBX frames). The decoder can also
+turn on UBX output on the receiver by sending CFG-MSG commands, since a u-blox emits only
+NMEA by default and UBX/RXM frames only once enabled.
+"""
 
 from __future__ import annotations
 
@@ -8,13 +14,50 @@ from pathlib import Path
 
 import serial
 
+UBX_SYNC = b"\xb5\x62"
+
+# (class, id) of the UBX messages the enable step turns on: position/fix/time, per-satellite
+# signal, fix status, DOP, and the raw measurement frames.
+DEFAULT_UBX_MESSAGES = [
+    (0x01, 0x07),  # NAV-PVT
+    (0x01, 0x35),  # NAV-SAT
+    (0x01, 0x03),  # NAV-STATUS
+    (0x01, 0x04),  # NAV-DOP
+    (0x02, 0x15),  # RXM-RAWX
+    (0x02, 0x13),  # RXM-SFRBX
+]
+
+
+def _ubx_checksum(body: bytes):
+    ck_a = 0
+    ck_b = 0
+    for byte in body:
+        ck_a = (ck_a + byte) & 0xFF
+        ck_b = (ck_b + ck_a) & 0xFF
+    return bytes([ck_a, ck_b])
+
+
+def build_ubx(msg_class: int, msg_id: int, payload: bytes = b"") -> bytes:
+    """Assemble a full UBX frame: sync, class, id, length, payload, checksum."""
+    body = bytes([msg_class, msg_id, len(payload) & 0xFF, (len(payload) >> 8) & 0xFF]) + payload
+    return UBX_SYNC + body + _ubx_checksum(body)
+
+
+def _as_log_paths(paths):
+    """Accept a single path (legacy, 'combined') or a {name: path} mapping."""
+    if paths is None:
+        return {}
+    if isinstance(paths, (str, Path)):
+        return {"combined": Path(paths)}
+    return {name: Path(p) for name, p in paths.items() if p is not None}
+
 
 class UBXDecoder:
     """Read serial data, expose decoded frame descriptions, and optionally log raw bytes.
 
-    Raw capture is performed immediately after each serial read and before parsing.
-    Therefore the binary log contains all received bytes, including UBX/CFG frames,
-    NMEA, unknown protocols, and bytes that the parser cannot interpret.
+    Raw capture is split as it is read, before parsing, so the "combined" stream holds every
+    received byte (UBX/CFG, NMEA, unknown protocols and undecodable bytes), while the "nmea"
+    and "ubx" streams hold only the complete sentences and frames of each kind.
     """
 
     def __init__(
@@ -33,67 +76,109 @@ class UBXDecoder:
         )
         self._buffer = bytearray()
         self._closed = False
-        self._raw_log_file = None
+        self._logs = {}          # name -> open binary file
+        self._log_bytes = {}     # name -> bytes written
         self._raw_log_lock = threading.Lock()
-        self._bytes_written = 0
+        self._write_lock = threading.Lock()
 
-    def start_raw_logging(self, path: str | Path):
-        """Start a new binary capture. Must be called before the reader thread."""
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
+    # Raw logging -------------------------------------------------------------
+
+    def start_raw_logging(self, paths):
+        """Start captures. paths is a {name: path} mapping, or a single path (combined)."""
+        paths = _as_log_paths(paths)
         with self._raw_log_lock:
-            if self._raw_log_file is not None:
+            if self._logs:
                 raise RuntimeError("raw logging is already active")
-            self._raw_log_file = path.open("xb")
-            self._bytes_written = 0
-        return path
+            self._open_streams(paths)
+        return paths
+
+    def _open_streams(self, paths):
+        """Open each stream's file; must be called under the lock."""
+        opened = {}
+        try:
+            for name, path in paths.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                opened[name] = path.open("xb")
+        except Exception:
+            for f in opened.values():
+                f.close()
+            raise
+        self._logs = opened
+        self._log_bytes = {name: 0 for name in opened}
+
+    def _close_streams(self):
+        """Flush and close every open stream; return {name: bytes}. Under the lock."""
+        written = dict(self._log_bytes)
+        for f in self._logs.values():
+            try:
+                f.flush()
+            finally:
+                f.close()
+        self._logs = {}
+        self._log_bytes = {}
+        return written
 
     def bytes_written(self):
-        """Bytes written to the capture that is open now, for logging checks."""
+        """Bytes written per open stream, for logging checks."""
         with self._raw_log_lock:
-            return self._bytes_written
+            return dict(self._log_bytes)
 
     def close_raw_log(self):
-        """Flush and close the capture; safe to call more than once.
+        """Flush and close all captures; safe to call more than once.
 
-        Returns the number of bytes written to the capture, or None when none was open.
+        Returns {name: bytes} for the captures that were open, or None when none was.
         """
         with self._raw_log_lock:
-            if self._raw_log_file is None:
+            if not self._logs:
                 return None
-            written = self._bytes_written
-            try:
-                self._raw_log_file.flush()
-            finally:
-                self._raw_log_file.close()
-                self._raw_log_file = None
-            return written
+            return self._close_streams()
 
-    def restart_raw_logging(self, path: str | Path):
-        """Close the current capture and start a fresh one without stopping serial reads.
+    def restart_raw_logging(self, paths):
+        """Close the current captures and start fresh ones without stopping serial reads.
 
-        Returns (new path, bytes that went to the capture that was just closed), so the
-        caller can confirm the previous run's raw data really reached the file.
+        Returns {name: bytes} for the captures that were just closed, so the caller can
+        confirm the previous run's raw data reached the files.
         """
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        paths = _as_log_paths(paths)
         with self._raw_log_lock:
-            old_file = self._raw_log_file
-            old_bytes = self._bytes_written
-            self._raw_log_file = None
-            if old_file is not None:
-                try:
-                    old_file.flush()
-                finally:
-                    old_file.close()
-            # Open while holding the same lock used by get(), so no received
-            # chunk can be written partly to the old file during rotation.
-            self._raw_log_file = path.open("xb")
-            self._bytes_written = 0
-        return path, old_bytes
+            old = self._close_streams() if self._logs else {}
+            # Open while holding the same lock used by the writers, so no received chunk
+            # can be split across the old and new files during rotation.
+            self._open_streams(paths)
+        return old
+
+    def _write_log(self, name, data):
+        with self._raw_log_lock:
+            f = self._logs.get(name)
+            if f is not None:
+                f.write(data)
+                self._log_bytes[name] += len(data)
+
+    # Sending to the receiver -------------------------------------------------
+
+    def write_ubx(self, msg_class: int, msg_id: int, payload: bytes = b""):
+        """Send one UBX frame to the receiver."""
+        frame = build_ubx(msg_class, msg_id, payload)
+        with self._write_lock:
+            self._serial.write(frame)
+            self._serial.flush()
+
+    def enable_messages(self, messages=DEFAULT_UBX_MESSAGES, rate: int = 1):
+        """Turn on the given UBX messages on the current port via CFG-MSG (RAM only).
+
+        CFG-MSG (0x06,0x01) with a 3-byte payload [class, id, rate] sets the output rate of
+        that message on the port the command arrives on. Returns the number of frames sent.
+        """
+        sent = 0
+        for msg_class, msg_id in messages:
+            self.write_ubx(0x06, 0x01, bytes([msg_class, msg_id, rate & 0xFF]))
+            sent += 1
+        return sent
+
+    # Reading -----------------------------------------------------------------
 
     def close(self):
-        """Close the serial port. The reader thread closes the raw file in its finally."""
+        """Close the serial port. The reader thread closes the raw files in its finally."""
         if self._closed:
             return
         self._closed = True
@@ -121,10 +206,8 @@ class UBXDecoder:
                 raise
 
             if chunk:
-                with self._raw_log_lock:
-                    if self._raw_log_file is not None:
-                        self._raw_log_file.write(chunk)
-                        self._bytes_written += len(chunk)
+                # Combined holds every received byte, before any parsing.
+                self._write_log("combined", chunk)
                 self._buffer.extend(chunk)
 
     def _extract_message(self):
@@ -134,7 +217,7 @@ class UBXDecoder:
                 p for p in (self._buffer.find(b"$"), self._buffer.find(b"!"))
                 if p >= 0
             ]
-            ubx_pos = self._buffer.find(b"\xb5\x62")
+            ubx_pos = self._buffer.find(UBX_SYNC)
             candidates = nmea_positions + ([ubx_pos] if ubx_pos >= 0 else [])
 
             if not candidates:
@@ -151,9 +234,10 @@ class UBXDecoder:
                     return None
                 raw = bytes(self._buffer[:end + 1])
                 del self._buffer[:end + 1]
+                self._write_log("nmea", raw)
                 return raw.decode("ascii", errors="replace").strip()
 
-            if self._buffer.startswith(b"\xb5\x62"):
+            if self._buffer.startswith(UBX_SYNC):
                 if len(self._buffer) < 6:
                     return None
                 payload_length = self._buffer[4] | (self._buffer[5] << 8)
@@ -162,6 +246,7 @@ class UBXDecoder:
                     return None
                 frame = bytes(self._buffer[:frame_length])
                 del self._buffer[:frame_length]
+                self._write_log("ubx", frame)
                 return self._describe_ubx(frame)
 
         return None
@@ -191,7 +276,10 @@ class UBXDecoder:
         message_names = {
             (0x01, 0x07): "PVT",
             (0x01, 0x03): "STATUS",
+            (0x01, 0x04): "DOP",
             (0x01, 0x35): "SAT",
+            (0x02, 0x13): "SFRBX",
+            (0x02, 0x15): "RAWX",
             (0x05, 0x00): "NAK",
             (0x05, 0x01): "ACK",
             (0x06, 0x01): "MSG",
