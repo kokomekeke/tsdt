@@ -828,7 +828,7 @@ class CommanderApp(App):
         self.sweep_started = False
         plays_at = start_time.astimezone().strftime("%H:%M:%S")
         self.log_line(
-            f"sweep run {run.test_id} (value {sweep.format_number(run.value)}): "
+            f"sweep run {run.test_id} ({sweep.combo_label(run.combo)}): "
             f"setup sent, plays at ~{plays_at}, {len(self.sweep_queue)} run(s) left"
         )
 

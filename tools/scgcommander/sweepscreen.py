@@ -1,8 +1,10 @@
-"""The sweep dialog: pick a field of a scenario's rid and step it over a range.
+"""The sweep dialog: pick one or more fields of a scenario's rid and step each over a range.
 
 The dialog reads the tsd of a TEST_SETUP and the rids its steps reference, offers their
-numeric fields, and on schedule writes one scenario copy per value and hands the app a
-list of sweep.RunPlan to send. The originals are only read.
+numeric fields, and lets the user add a row per parameter, each with its own start/end/step.
+On schedule it writes one scenario copy for every combination of the parameters' values (the
+cartesian product) and hands the app a list of sweep.RunPlan to send. The originals are only
+read.
 """
 
 from __future__ import annotations
@@ -29,6 +31,33 @@ def _show_current(value):
     if isinstance(value, list):
         return ", ".join(sweep.format_number(v) for v in value)
     return sweep.format_number(value)
+
+
+class AxisRow(Horizontal):
+    """One swept parameter: a parameter select, its start/end/step, and a remove button."""
+
+    def __init__(self, options=()):
+        super().__init__(classes="sweep-row axis-row")
+        self._options = list(options)
+
+    def compose(self) -> ComposeResult:
+        param = Select(
+            self._options, prompt="load a scenario first", allow_blank=True,
+            classes="axis-param", compact=True,
+        )
+        param.border_title = "parameter to step"
+        yield param
+        for cls, title, placeholder in (
+            ("axis-start", "start", "-40"),
+            ("axis-end", "end", "40"),
+            ("axis-step", "step", "10"),
+        ):
+            box_in = Input(
+                placeholder=placeholder, classes=f"axis-num {cls}", compact=True,
+            )
+            box_in.border_title = title
+            yield box_in
+        yield Button("remove", classes="axis-remove", compact=True)
 
 
 class SweepScreen(ModalScreen):
@@ -61,25 +90,11 @@ class SweepScreen(ModalScreen):
                 yield Button("browse", id="sweep-browse", compact=True)
                 yield Button("load", id="sweep-load", compact=True)
 
-            param = Select(
-                [], prompt="load a scenario first", allow_blank=True,
-                id="sweep-param", compact=True,
-            )
-            param.border_title = "parameter to step"
-            yield param
+            # One row per swept parameter; the runs are every combination of their values.
+            yield Vertical(AxisRow(), id="sweep-axes")
 
             with Horizontal(classes="sweep-row"):
-                for fid, title, placeholder, value in (
-                    ("sweep-start", "start", "-40", ""),
-                    ("sweep-end", "end", "40", ""),
-                    ("sweep-step", "step", "10", ""),
-                ):
-                    box_in = Input(
-                        placeholder=placeholder, value=value, id=fid,
-                        classes="sweep-num", compact=True,
-                    )
-                    box_in.border_title = title
-                    yield box_in
+                yield Button("add parameter", id="sweep-add", compact=True)
 
             with Horizontal(classes="sweep-row"):
                 gap = Input(
@@ -123,28 +138,23 @@ class SweepScreen(ModalScreen):
     @on(Input.Submitted, "#sweep-url")
     def _load(self):
         url = self.query_one("#sweep-url", Input).value.strip()
-        select = self.query_one("#sweep-param", Select)
         self.scenario = None
         self.params = []
         if not url:
-            select.set_options([])
-            select.prompt = "load a scenario first"
+            self._set_axis_options()
             self._refresh()
             return
         try:
             scenario = sweep.load_scenario(url)
             params = sweep.scenario_parameters(scenario)
         except sweep.SweepError as e:
-            select.set_options([])
-            select.prompt = "load a scenario first"
+            self._set_axis_options()
             self._refresh(error=str(e))
             return
 
         self.scenario = scenario
         self.params = params
-        select.set_options((f"{p.label} = {_show_current(p.current)}", p.label) for p in params)
-        gain = next((p.label for p in params if p.label.endswith("gains_db[*]")), None)
-        select.value = gain or params[0].label
+        self._set_axis_options(default_first=True)
 
         out = self.query_one("#sweep-out", Input)
         if not out.value.strip():
@@ -169,21 +179,107 @@ class SweepScreen(ModalScreen):
         field.value = Path(path).resolve().as_uri()
         self._load()
 
+    # Parameter rows ----------------------------------------------------------
+
+    def _axis_options(self):
+        return [(f"{p.label} = {_show_current(p.current)}", p.label) for p in self.params]
+
+    def _default_label(self):
+        """gains_db[*] if a rid has one, else the first parameter."""
+        if not self.params:
+            return None
+        return next(
+            (p.label for p in self.params if p.label.endswith("gains_db[*]")),
+            self.params[0].label,
+        )
+
+    def _set_axis_options(self, default_first=False):
+        """Refresh every row's parameter dropdown, keeping valid selections."""
+        options = self._axis_options()
+        labels = {label for _, label in options}
+        prompt = "choose a parameter" if self.params else "load a scenario first"
+        default = self._default_label()
+        for i, row in enumerate(self.query(AxisRow)):
+            select = row.query_one(".axis-param", Select)
+            previous = select.value
+            select.set_options(options)
+            select.prompt = prompt
+            if previous not in (Select.BLANK, None) and previous in labels:
+                select.value = previous
+            elif default_first and i == 0 and default is not None:
+                select.value = default
+
+    @on(Button.Pressed, "#sweep-add")
+    def _add_axis(self):
+        self.query_one("#sweep-axes", Vertical).mount(AxisRow(self._axis_options()))
+        self.call_after_refresh(self._refresh)
+
+    @on(Button.Pressed, ".axis-remove")
+    def _remove_axis(self, event):
+        if len(self.query(AxisRow)) <= 1:
+            self._refresh(error="keep at least one parameter row")
+            return
+        row = event.button
+        while row is not None and not isinstance(row, AxisRow):
+            row = row.parent
+        if row is not None:
+            row.remove()
+            self.call_after_refresh(self._refresh)
+
     # Preview -----------------------------------------------------------------
 
-    @on(Select.Changed, "#sweep-param")
+    @on(Select.Changed, ".axis-param")
+    @on(Input.Changed, ".axis-num")
     @on(Input.Changed, ".sweep-num")
     def _on_change(self):
         self._refresh()
 
-    def _read_form(self):
-        """Return (param, values, out_dir, prefix, delay, lead_factor) or raise."""
+    def _read_axes(self):
+        """Read every configured parameter row into a list[sweep.Axis], or raise."""
         if self.scenario is None:
             raise sweep.SweepError("load a scenario first")
-        label = self.query_one("#sweep-param", Select).value
-        if label is Select.BLANK or not label:
-            raise sweep.SweepError("choose a parameter")
-        param = sweep.find_parameter(self.scenario, label)
+        axes = []
+        seen = set()
+        for row in self.query(AxisRow):
+            label = row.query_one(".axis-param", Select).value
+            if label is Select.BLANK or not label:
+                continue
+            param = sweep.find_parameter(self.scenario, label)
+
+            def number(cls, name):
+                text = row.query_one(cls, Input).value.strip()
+                if not text:
+                    raise sweep.SweepError(f"{param.label}: {name} is empty")
+                try:
+                    return float(text)
+                except ValueError:
+                    raise sweep.SweepError(f"{param.label}: {name} is not a number: {text}")
+
+            start = number(".axis-start", "start")
+            end = number(".axis-end", "end")
+            step = number(".axis-step", "step")
+            try:
+                values = sweep.sweep_values(start, end, step)
+            except sweep.SweepError as e:
+                raise sweep.SweepError(f"{param.label}: {e}")
+            if param.label in seen:
+                raise sweep.SweepError(f"{param.label} is stepped by more than one row")
+            seen.add(param.label)
+            axes.append(sweep.Axis(param.tokens, param.label, values))
+
+        if not axes:
+            raise sweep.SweepError("choose at least one parameter to step")
+
+        total = 1
+        for axis in axes:
+            total *= len(axis.values)
+        if total > MAX_RUNS:
+            raise sweep.SweepError(f"{total} runs is too many (limit {MAX_RUNS})")
+        return axes
+
+    def _read_form(self):
+        """Return (axes, out_dir, prefix, delay, lead_factor) or raise."""
+        axes = self._read_axes()
 
         def number(fid, name):
             text = self.query_one(fid, Input).value.strip()
@@ -194,24 +290,18 @@ class SweepScreen(ModalScreen):
             except ValueError:
                 raise sweep.SweepError(f"{name} is not a number: {text}")
 
-        start = number("#sweep-start", "start")
-        end = number("#sweep-end", "end")
-        step = number("#sweep-step", "step")
         delay = number("#sweep-gap", "extra pause between runs")
         if delay < 0:
             raise sweep.SweepError("the pause between runs cannot be negative")
         lead_factor = number("#sweep-lead", "setup lead")
         if lead_factor <= 0:
             raise sweep.SweepError("the setup lead must be positive")
-        values = sweep.sweep_values(start, end, step)
-        if len(values) > MAX_RUNS:
-            raise sweep.SweepError(f"{len(values)} runs is too many (limit {MAX_RUNS})")
 
         out_dir = self.query_one("#sweep-out", Input).value.strip()
         if not out_dir:
             raise sweep.SweepError("output directory is empty")
         prefix = self.query_one("#sweep-prefix", Input).value
-        return param, values, out_dir, prefix, delay, lead_factor
+        return axes, out_dir, prefix, delay, lead_factor
 
     def _refresh(self, error=None):
         widget = self.query_one("#sweep-preview", Static)
@@ -219,25 +309,32 @@ class SweepScreen(ModalScreen):
             widget.update(Text(error, style="red"))
             return
         try:
-            param, values, out_dir, prefix, delay, lead_factor = self._read_form()
+            axes, out_dir, prefix, delay, lead_factor = self._read_form()
         except sweep.SweepError as e:
             widget.update(Text(str(e), style="yellow"))
             return
 
+        total = 1
+        for axis in axes:
+            total *= len(axis.values)
         duration = self.scenario.duration_s()
         lead_s = lead_factor * duration + sweep.PREP_LEAD_MARGIN_S
-        shown = ", ".join(sweep.format_number(v) for v in values[:PREVIEW_VALUES])
-        if len(values) > PREVIEW_VALUES:
-            shown += f", ... (+{len(values) - PREVIEW_VALUES} more)"
         # each run waits its lead before playing, then plays for its duration, then the
         # pause before the next is set up. a rough wall-clock estimate:
         per_run_min = lead_s / 60.0 + duration / 60.0 + delay
-        est_min = len(values) * per_run_min
+        est_min = total * per_run_min
 
         t = Text()
-        t.append(f"{len(values)} runs", style="bold")
-        t.append(f"  ({param.label}), run one after another\n")
-        t.append(f"values: {shown}\n", style="dim")
+        t.append(f"{total} runs", style="bold")
+        plural = "s" if len(axes) != 1 else ""
+        t.append(
+            f"  (every combination of {len(axes)} parameter{plural}), run one after another\n"
+        )
+        for axis in axes:
+            shown = ", ".join(sweep.format_number(v) for v in axis.values[:PREVIEW_VALUES])
+            if len(axis.values) > PREVIEW_VALUES:
+                shown += f", ... (+{len(axis.values) - PREVIEW_VALUES} more)"
+            t.append(f"  {axis.label}: {len(axis.values)} values [{shown}]\n", style="dim")
         t.append(
             f"each run: TEST_SETUP (start_time ~{sweep.format_number(lead_s)} s ahead), "
             f"TEST_START to authorize it on TEST_READY, then it plays at its start_time\n",
@@ -266,10 +363,8 @@ class SweepScreen(ModalScreen):
     @on(Button.Pressed, "#sweep-go")
     def _schedule(self):
         try:
-            param, values, out_dir, prefix, delay, lead_factor = self._read_form()
-            runs = sweep.generate_runs(
-                self.scenario, param.tokens, values, out_dir, prefix
-            )
+            axes, out_dir, prefix, delay, lead_factor = self._read_form()
+            runs = sweep.generate_grid_runs(self.scenario, axes, out_dir, prefix)
         except sweep.SweepError as e:
             self._refresh(error=str(e))
             return

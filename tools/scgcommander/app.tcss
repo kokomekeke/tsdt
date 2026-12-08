@@ -195,8 +195,28 @@ SweepScreen {
     min-width: 20;
 }
 
-#sweep-param {
+#sweep-axes {
+    height: auto;
+}
+
+.axis-row {
+    height: 3;
     width: 1fr;
+}
+
+.axis-param {
+    width: 2fr;
+    min-width: 16;
+}
+
+.axis-num {
+    width: 1fr;
+    min-width: 8;
+}
+
+.axis-remove, #sweep-add {
+    height: 3;
+    min-width: 10;
 }
 
 .sweep-num {

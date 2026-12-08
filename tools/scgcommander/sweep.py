@@ -1,23 +1,25 @@
 """Parameter sweeps: repeat a test with one rid value stepped over a range.
 
 A sweep reads the tsd named by a TEST_SETUP and the rids its steps reference, finds the
-numeric fields in those rids (gains_db, power_dbm, and so on), and steps one of them from
-a start to an end by a step. Each value becomes its own test: the referenced rids are
-copied with that one field changed, a tsd copy is written next to them pointing at the
-copies, and a TEST_SETUP/TEST_START pair is scheduled for it.
+numeric fields in those rids (gains_db, power_dbm, and so on), and steps one or more of
+them, each from a start to an end by its own step. The runs are the full cartesian product
+of the chosen parameters: every combination of their values becomes its own test. For each
+combination the referenced rids are copied with those fields changed, a tsd copy is written
+next to them pointing at the copies, and a TEST_SETUP/TEST_START pair is scheduled for it.
 
 The originals are never modified, only read. The copies live under an output directory and
 are read back by the server through their file:// urls, so this assumes the server shares
 the filesystem, which is the same assumption the file:// scenario urls already make.
 
-Everything here is pure except generate_runs, which writes the copies. The app drives the
-mqtt and the u-blox side; this module only builds files and the schedule.
+Everything here is pure except generate_grid_runs, which writes the copies. The app drives
+the mqtt and the u-blox side; this module only builds files and the schedule.
 """
 
 from __future__ import annotations
 
 import copy
 import datetime
+import itertools
 import json
 import re
 import unicodedata
@@ -225,6 +227,22 @@ def format_number(value):
     return str(value)
 
 
+@dataclass
+class Axis:
+    """One swept parameter: the json path of a field, its label, and its stepped values.
+
+    A sweep is a list of these; the runs are the cartesian product of the axes' values.
+    """
+    tokens: tuple
+    label: str
+    values: list
+
+
+def combo_label(combo):
+    """A readable 'gains_db[*]=10, power_dbm=-5' for a {label: value} combo."""
+    return ", ".join(f"{label}={format_number(v)}" for label, v in combo.items())
+
+
 def sweep_values(start, end, step):
     """Inclusive values from start to end by step. -40, 40, 10 gives nine values.
 
@@ -333,8 +351,9 @@ def _clean_id(text):
     return cleaned or "x"
 
 
-def make_test_id(prefix, value, index, used):
-    base = f"{prefix}{format_number(value)}"
+def make_test_id(prefix, combo, index, used):
+    """A unique test id from the prefix and the combo's values, e.g. prefix + '10_-5'."""
+    base = prefix + "_".join(format_number(v) for v in combo.values())
     test_id = _clean_id(base)
     if test_id in used:
         test_id = _clean_id(f"{base}_{index:02d}")
@@ -348,7 +367,7 @@ def make_test_id(prefix, value, index, used):
 class RunPlan:
     test_id: str
     scenario_url: str
-    value: object
+    combo: dict          # {parameter label: value} for this run
     tsd_path: Path
 
 
@@ -390,25 +409,32 @@ class SweepPlan:
     lead_factor: float = PREP_LEAD_FACTOR
 
 
-def generate_runs(scenario, tokens, values, out_dir, prefix):
-    """Write one scenario copy per value and return the runs, in order.
+def generate_grid_runs(scenario, axes, out_dir, prefix):
+    """Write one scenario copy per parameter combination; return the runs, in order.
 
-    tokens is the path of the field to step. The start time of each run is decided later,
-    by the app, when it is actually sent, so there is no timing here.
+    axes is a list of Axis, each holding the json path of a field and the values to step it
+    over. The runs are the full cartesian product of the axes' values: every combination
+    becomes its own test, with each axis's field set in whichever referenced rids contain
+    it. The first axis varies slowest, the last fastest (itertools.product order). The start
+    time of each run is decided later, by the app, when it is sent, so there is no timing
+    here.
     """
-    if not values:
-        raise SweepError("the sweep has no values")
-
-    touched = any(has_value(info["obj"], tokens) for info in scenario.rids.values())
-    if not touched:
-        raise SweepError(f"{path_label(tokens)} is in none of the referenced rids")
+    if not axes:
+        raise SweepError("no parameter chosen to sweep")
+    for axis in axes:
+        if not axis.values:
+            raise SweepError(f"{axis.label} has no values")
+        touched = any(has_value(info["obj"], axis.tokens) for info in scenario.rids.values())
+        if not touched:
+            raise SweepError(f"{path_label(axis.tokens)} is in none of the referenced rids")
 
     out_dir = Path(out_dir)
     runs = []
     used_ids = set()
 
-    for index, value in enumerate(values):
-        test_id = make_test_id(prefix, value, index, used_ids)
+    for index, values in enumerate(itertools.product(*[axis.values for axis in axes])):
+        combo = {axis.label: value for axis, value in zip(axes, values)}
+        test_id = make_test_id(prefix, combo, index, used_ids)
         run_dir = out_dir / test_id
         run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -416,8 +442,9 @@ def generate_runs(scenario, tokens, values, out_dir, prefix):
         used_names = set()
         for url, info in scenario.rids.items():
             obj = copy.deepcopy(info["obj"])
-            if has_value(obj, tokens):
-                set_value(obj, tokens, value)
+            for axis, value in zip(axes, values):
+                if has_value(obj, axis.tokens):
+                    set_value(obj, axis.tokens, value)
             name = _unique_name(info["path"].name, used_names)
             dest = run_dir / name
             dest.write_text(json.dumps(obj, indent=4), encoding="utf-8")
@@ -433,7 +460,7 @@ def generate_runs(scenario, tokens, values, out_dir, prefix):
         tsd_dest = run_dir / tsd_name
         tsd_dest.write_text(json.dumps(tsd_obj, indent=4), encoding="utf-8")
 
-        runs.append(RunPlan(test_id, tsd_dest.as_uri(), value, tsd_dest))
+        runs.append(RunPlan(test_id, tsd_dest.as_uri(), combo, tsd_dest))
 
     return runs
 
