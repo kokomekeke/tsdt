@@ -44,11 +44,11 @@
 /* u-blox panel */
 #ublox {
     height: 2fr;
-    min-height: 8;
+    min-height: 11;
     padding: 0 1;
 }
 
-/* Serial port configuration row */
+/* Serial port + connect/disconnect buttons (row 1) */
 #ublox-port {
     height: 3;
     width: 1fr;
@@ -62,11 +62,17 @@
     margin-right: 1;
 }
 
-/* Raw binary logging + UBX-enable checkboxes */
+/* Logging + UBX-enable checkboxes (row 2) */
+#ublox-opts {
+    height: 3;
+    width: 1fr;
+    align: left middle;
+}
+
 #ublox-save, #ublox-ubx {
     width: auto;
     height: 3;
-    margin: 0 1;
+    margin: 0 2 0 0;
 }
 
 /* Connect button */

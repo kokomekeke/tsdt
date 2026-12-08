@@ -23,6 +23,7 @@ from messages import MessageError
 from mqtt import MqttConnection
 from picker import FilePicker, path_from_file_url
 import sweep
+import ublox
 from sweepscreen import SweepScreen
 from ublox import UBXDecoder
 
@@ -196,10 +197,11 @@ class CommanderApp(App):
                         )
                         port.border_title = "serial port"
                         yield port
-                        yield Checkbox("save to file", value=False, id="ublox-save")
-                        yield Checkbox("enable UBX", value=False, id="ublox-ubx")
                         yield Button("connect", id="ublox-connect", compact=True)
                         yield Button("disconnect", id="ublox-disconnect", compact=True)
+                    with Horizontal(id="ublox-opts"):
+                        yield Checkbox("save to file", value=False, id="ublox-save")
+                        yield Checkbox("enable UBX", value=False, id="ublox-ubx")
 
                     sentences = DataTable(id="sentences", cursor_type="none")
                     sentences.border_title = "u-blox sentences"
@@ -537,6 +539,27 @@ class CommanderApp(App):
         except Exception as e:
             self.log_line(f"u-blox: could not enable UBX messages: {e}", "yellow")
 
+    def _enable_ubx_extras(self, decoder):
+        """Enable MON-HW/MON-RF/SEC-SIG for the receiver's protocol version; never raise.
+
+        The set is chosen from the version reported by MON-VER (polled on connect). If no
+        version arrived, all three are tried and the receiver NAKs the unsupported ones.
+        """
+        if decoder is not self.ubx_decoder:
+            return  # disconnected or reconnected since this was scheduled
+        try:
+            version = decoder.protocol_version
+            messages = ublox.version_messages(version)
+            n = decoder.enable_messages(messages)
+            names = ", ".join(ublox.message_label(c, m) for c, m in messages)
+            vtext = (
+                f"protocol {sweep.format_number(version)}"
+                if version is not None else "version unknown, trying all"
+            )
+            self.log_line(f"u-blox: enabled {n} status message(s) for {vtext}: {names}")
+        except Exception as e:
+            self.log_line(f"u-blox: could not enable status messages: {e}", "yellow")
+
     def _rotate_ublox_for_test(self, test_id):
         """Open a fresh raw capture for a test that has just started running.
 
@@ -560,6 +583,7 @@ class CommanderApp(App):
         # Re-send the UBX enables at the start of each run, in case the receiver dropped them.
         if self.ublox_ubx:
             self._enable_ubx(decoder)
+            self._enable_ubx_extras(decoder)
         prev = (old or {}).get("combined", 0)
         where = paths["combined"].parent.parent if self.ublox_ubx else paths["combined"]
         self.log_line(
@@ -624,6 +648,10 @@ class CommanderApp(App):
             self.log_line("u-blox raw binary logging enabled")
         if ubx_mode:
             self._enable_ubx(decoder)
+            # Ask for the protocol version, then enable the version-appropriate status
+            # messages once the reply has had time to arrive.
+            decoder.poll_version()
+            self.set_timer(1.5, lambda: self._enable_ubx_extras(decoder))
 
     @on(Button.Pressed, "#ublox-disconnect")
     def disconnect_ublox(self):

@@ -8,6 +8,7 @@ NMEA by default and UBX/RXM frames only once enabled.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from pathlib import Path
@@ -26,6 +27,49 @@ DEFAULT_UBX_MESSAGES = [
     (0x02, 0x15),  # RXM-RAWX
     (0x02, 0x13),  # RXM-SFRBX
 ]
+
+# Receiver-status messages whose availability depends on the protocol version.
+MON_VER = (0x0A, 0x04)   # firmware/protocol version (polled, not enabled)
+MON_HW = (0x0A, 0x09)    # antenna/jamming status, all generations
+MON_RF = (0x0A, 0x38)    # per-RF-block status, protocol 18+ (u-blox M8 and later)
+SEC_SIG = (0x27, 0x09)   # signal security: jamming/spoofing flags, protocol 27+ (F9)
+
+_MESSAGE_NAMES = {
+    MON_VER: "MON-VER", MON_HW: "MON-HW", MON_RF: "MON-RF", SEC_SIG: "SEC-SIG",
+}
+
+
+def message_label(msg_class, msg_id):
+    """A short 'MON-RF' style name for a (class, id), or hex when unknown."""
+    return _MESSAGE_NAMES.get((msg_class, msg_id), f"0x{msg_class:02X}-0x{msg_id:02X}")
+
+
+def version_messages(version):
+    """The status messages to enable for a receiver's protocol version.
+
+    MON-HW works across generations; MON-RF arrived with protocol 18 (u-blox M8), and
+    SEC-SIG (jamming/spoofing flags) with protocol 27 (u-blox F9). When the version is
+    unknown, all three are tried: the receiver NAKs the ones it does not support.
+    """
+    if version is None:
+        return [MON_HW, MON_RF, SEC_SIG]
+    messages = [MON_HW]
+    if version >= 18:
+        messages.append(MON_RF)
+    if version >= 27:
+        messages.append(SEC_SIG)
+    return messages
+
+
+def parse_mon_ver_protocol(payload: bytes):
+    """Protocol version (float) from a MON-VER payload, or None.
+
+    MON-VER is swVersion[30], hwVersion[10], then 30-byte extension strings; one reads
+    'PROTVER=27.11' (older firmware writes 'PROTVER 18.00'). Returns e.g. 27.11.
+    """
+    text = payload.decode("latin-1", errors="ignore")
+    match = re.search(r"PROTVER[=\s]*([0-9]+(?:\.[0-9]+)?)", text)
+    return float(match.group(1)) if match else None
 
 
 def _ubx_checksum(body: bytes):
@@ -80,6 +124,7 @@ class UBXDecoder:
         self._log_bytes = {}     # name -> bytes written
         self._raw_log_lock = threading.Lock()
         self._write_lock = threading.Lock()
+        self.protocol_version = None  # float, filled from MON-VER once it arrives
 
     # Raw logging -------------------------------------------------------------
 
@@ -175,6 +220,10 @@ class UBXDecoder:
             sent += 1
         return sent
 
+    def poll_version(self):
+        """Ask the receiver for MON-VER; the reply fills self.protocol_version."""
+        self.write_ubx(*MON_VER)
+
     # Reading -----------------------------------------------------------------
 
     def close(self):
@@ -247,9 +296,19 @@ class UBXDecoder:
                 frame = bytes(self._buffer[:frame_length])
                 del self._buffer[:frame_length]
                 self._write_log("ubx", frame)
+                self._capture_version(frame)
                 return self._describe_ubx(frame)
 
         return None
+
+    def _capture_version(self, frame: bytes):
+        """Fill self.protocol_version when the frame is a MON-VER reply."""
+        if len(frame) < 8 or (frame[2], frame[3]) != MON_VER:
+            return
+        payload_length = frame[4] | (frame[5] << 8)
+        version = parse_mon_ver_protocol(frame[6:6 + payload_length])
+        if version is not None:
+            self.protocol_version = version
 
     @staticmethod
     def _describe_ubx(frame: bytes):
@@ -270,8 +329,8 @@ class UBXDecoder:
         class_names = {
             0x01: "NAV", 0x02: "RXM", 0x04: "INF",
             0x05: "ACK", 0x06: "CFG", 0x0A: "MON",
-            0x0D: "TIM", 0x13: "MGA", 0x21: "ESF",
-            0x27: "LOG", 0x28: "SEC",
+            0x0D: "TIM", 0x10: "ESF", 0x13: "MGA",
+            0x21: "LOG", 0x27: "SEC", 0x28: "HNR",
         }
         message_names = {
             (0x01, 0x07): "PVT",
@@ -285,7 +344,10 @@ class UBXDecoder:
             (0x06, 0x01): "MSG",
             (0x06, 0x08): "RATE",
             (0x06, 0x3E): "GNSS",
-            (0x0A, 0x04): "VERSION",
+            (0x0A, 0x04): "VER",
+            (0x0A, 0x09): "HW",
+            (0x0A, 0x38): "RF",
+            (0x27, 0x09): "SIG",
         }
         class_name = class_names.get(msg_class, f"0x{msg_class:02X}")
         message_name = message_names.get(
