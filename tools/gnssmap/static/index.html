@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GNSS térkép</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <h1>GNSS eredmények</h1>
+
+    <label class="field">
+      <span>Mappa</span>
+      <select id="folder"></select>
+    </label>
+
+    <div class="field">
+      <span>Fájlok</span>
+      <div id="files" class="files">betöltés…</div>
+    </div>
+
+    <fieldset class="ref">
+      <legend>Referenciapont</legend>
+      <div class="row">
+        <label>szél. <input id="ref-lat" type="number" step="any" placeholder="47.5228"></label>
+        <label>hossz. <input id="ref-lon" type="number" step="any" placeholder="19.06523"></label>
+      </div>
+      <div class="row">
+        <button id="ref-pick" type="button">Jelölés a térképen</button>
+        <button id="ref-first" type="button">Első pont</button>
+        <button id="ref-clear" type="button">Törlés</button>
+      </div>
+    </fieldset>
+
+    <div class="row">
+      <button id="load" type="button" class="primary">Betöltés</button>
+      <button id="clear" type="button">Térkép ürítése</button>
+    </div>
+
+    <div id="legend" class="legend">
+      <div class="legend-row"><span class="swatch ref-swatch">★</span> referenciapont</div>
+      <div class="legend-row">
+        <span class="fade-bar"></span>
+        <span class="fade-labels"><em>régebbi</em><em>újabb</em></span>
+      </div>
+      <div class="legend-note">A pontok korban halványulnak; kattints egy pontra az időbélyegért.</div>
+    </div>
+
+    <div id="status" class="status"></div>
+    <div id="summary" class="summary"></div>
+  </aside>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
