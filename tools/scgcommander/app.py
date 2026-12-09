@@ -706,17 +706,24 @@ class CommanderApp(App):
         except NoMatches:
             # a modal is on top of the main screen; the frame is already logged above
             return
-        self.ublox_row_id += 1
-        row_id = str(self.ublox_row_id)
-        timestamp = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
-        # Pass Text, not str: a raw chunk (binary bytes mis-framed from a stray '$') can
-        # contain unbalanced [..], which the DataTable would parse as Rich markup and crash
-        # on. Text renders the characters literally; unprintable bytes are shown as dots.
-        cell = Text("".join(ch if ch.isprintable() or ch == " " else "." for ch in text[:200]))
-        table.add_row(Text(timestamp), cell, key=row_id)
-        self.ublox_row_ids.append(row_id)
-        if len(self.ublox_row_ids) > 100:
-            table.remove_row(self.ublox_row_ids.popleft())
+        # The .bin capture and the file log are the real record. A display problem must
+        # never propagate: it runs on the app thread (via call_from_thread) and would crash
+        # the whole app, stopping the capture and the per-test rotation, as a markup-looking
+        # raw frame once did for a full evening of runs.
+        try:
+            self.ublox_row_id += 1
+            row_id = str(self.ublox_row_id)
+            timestamp = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+            # Pass Text, not str: a raw chunk (binary bytes mis-framed from a stray '$') can
+            # contain unbalanced [..], which the DataTable would parse as Rich markup and
+            # crash on. Text renders the characters literally; unprintable bytes become dots.
+            cell = Text("".join(ch if ch.isprintable() or ch == " " else "." for ch in text[:200]))
+            table.add_row(Text(timestamp), cell, key=row_id)
+            self.ublox_row_ids.append(row_id)
+            if len(self.ublox_row_ids) > 100:
+                table.remove_row(self.ublox_row_ids.popleft())
+        except Exception as e:
+            self._file_log(f"u-blox: could not display a sentence ({type(e).__name__}: {e})")
 
     def _ublox_disconnected(self, decoder, closed_bytes=None):
         """Clear the active decoder only if this is still the current connection."""
