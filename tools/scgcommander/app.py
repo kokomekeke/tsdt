@@ -200,8 +200,8 @@ class CommanderApp(App):
                         yield Button("connect", id="ublox-connect", compact=True)
                         yield Button("disconnect", id="ublox-disconnect", compact=True)
                     with Horizontal(id="ublox-opts"):
-                        yield Checkbox("save to file", value=False, id="ublox-save")
-                        yield Checkbox("enable UBX", value=False, id="ublox-ubx")
+                        yield Checkbox("save to file", value=True, id="ublox-save")
+                        yield Checkbox("enable UBX", value=True, id="ublox-ubx")
 
                     sentences = DataTable(id="sentences", cursor_type="none")
                     sentences.border_title = "u-blox sentences"
